@@ -61,7 +61,8 @@ const mensajeWhatsapp = (order: Order) => {
  *  abre el chat VACÍO. En ese caso mandamos este resumen. */
 const mensajeCorto = (order: Order) => {
   const n = (order.items ?? []).length;
-  return `¡Hola Jen-Studio! 🛍️ Confirmo el pedido #${order.id.slice(0, 8)} (${n} ${n === 1 ? 'prenda' : 'prendas'}). Total: ${money(order.total)}. 👤 ${order.customerName} · 📞 ${order.customerPhone}`;
+  const recogida = order.deliveryAddress === 'Recogida en el local' ? ' · Recogida en el local' : '';
+  return `¡Hola Jen-Studio! 🛍️ Confirmo el pedido #${order.id.slice(0, 8)} (${n} ${n === 1 ? 'prenda' : 'prendas'}). Total: ${money(order.total)}${recogida}. 👤 ${order.customerName} · 📞 ${order.customerPhone}`;
 };
 
 const PAGE_SIZE = 12;
@@ -204,6 +205,7 @@ function Storefront() {
   // Datos del checkout: `datos` es lo que se escribe ahora; `guardados` es lo del último pedido,
   // que se puede volver a rellenar con un botón.
   const [datos, setDatos] = useState<DatosCliente>({ name: '', phone: '', address: '', notes: '' });
+  const [deliveryMethod, setDeliveryMethod] = useState<'delivery' | 'pickup'>('delivery');
   const [guardados, setGuardados] = useState<DatosCliente | null>(readDatosCliente);
   const toasterId = useId('toaster'), { dispatchToast } = useToastController(toasterId);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -337,10 +339,10 @@ function Storefront() {
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const address = String(data.get('address') ?? '').trim();
+    const address = deliveryMethod === 'pickup' ? 'Recogida en el local' : String(data.get('address') ?? '').trim();
     // El GPS viaja DENTRO de deliveryAddress (aparte de lo escrito a mano), para que quede
     // registrado en el pedido sin cambiar el schema del backend.
-    const gpsLine = gps ? `\n📍 GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (https://www.google.com/maps?q=${gps.lat},${gps.lng})` : '';
+    const gpsLine = deliveryMethod === 'delivery' && gps ? `\n📍 GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (https://www.google.com/maps?q=${gps.lat},${gps.lng})` : '';
     // Ventana abierta de forma SÍNCRONA, dentro del clic (gesto del usuario). Igual que en la
     // pizzería: si se abriera DESPUÉS del fetch, el navegador la bloquearía y el cliente nunca
     // vería WhatsApp. Después la llevamos al chat con el pedido ya escrito.
@@ -366,7 +368,7 @@ function Storefront() {
       // Si por lo que sea fallara, la cerramos y queda el recibo con el botón verde.
       if (waWindow) { try { waWindow.location.href = whatsappHref(creado); } catch { waWindow.close(); } }
       // Recordamos los datos para el próximo pedido (nombre, teléfono, dirección y notas).
-      const recuerdo: DatosCliente = { name: String(data.get('name') ?? '').trim(), phone: String(data.get('phone') ?? '').trim(), address, notes: String(data.get('notes') ?? '').trim() };
+      const recuerdo: DatosCliente = { name: String(data.get('name') ?? '').trim(), phone: String(data.get('phone') ?? '').trim(), address: deliveryMethod === 'pickup' ? datos.address : address, notes: String(data.get('notes') ?? '').trim() };
       localStorage.setItem(DATOS_CLIENTE_KEY, JSON.stringify(recuerdo)); setGuardados(recuerdo);
     } catch (error) {
       if (waWindow) waWindow.close();
@@ -492,8 +494,14 @@ function Storefront() {
     </div>}
     <Field label="Nombre" required><Input name="name" value={datos.name} onChange={(_, d) => setDatos(v => ({ ...v, name: d.value }))} required /></Field>
     <Field label="Teléfono" required><Input name="phone" value={datos.phone} onChange={(_, d) => setDatos(v => ({ ...v, phone: d.value }))} required /></Field>
-    <Field label="Dirección de entrega" required><Textarea name="address" value={datos.address} onChange={(_, d) => setDatos(v => ({ ...v, address: d.value }))} required /></Field>
-    <div className="gps-block">
+    <fieldset className="cart-delivery-options">
+      <legend>¿Cómo quieres recibir tu pedido?</legend>
+      <label><input type="radio" name="deliveryMethod" value="delivery" checked={deliveryMethod === 'delivery'} onChange={() => setDeliveryMethod('delivery')} />Entrega a domicilio</label>
+      <label><input type="radio" name="deliveryMethod" value="pickup" checked={deliveryMethod === 'pickup'} onChange={() => { setDeliveryMethod('pickup'); setGps(null); setGpsError(null); }} />Recoger en el local</label>
+    </fieldset>
+    {deliveryMethod === 'delivery' && <>
+      <Field label="Dirección de entrega" required><Textarea name="address" value={datos.address} onChange={(_, d) => setDatos(v => ({ ...v, address: d.value }))} required /></Field>
+      <div className="gps-block">
       <Button type="button" appearance="outline" onClick={() => void takeGps()}>{gps ? '📍 Repetir ubicación GPS' : '📍 Usar mi ubicación GPS'}</Button>
       {gps && <iframe className="gps-map" title="Punto de entrega en el mapa" src={`https://maps.google.com/maps?q=${gps.lat},${gps.lng}&z=15&output=embed`} loading="lazy" />}
       {gps ? <p className="gps-hint">Punto de entrega adjunto ✓ — <a href={`https://www.google.com/maps?q=${gps.lat},${gps.lng}`} target="_blank" rel="noreferrer">abrir en Google Maps</a></p> : <>
@@ -504,7 +512,8 @@ function Storefront() {
           <Button type="button" appearance="outline" onClick={usarGpsManual} disabled={!gpsManual.trim()}>Usar</Button>
         </div>
       </>}
-    </div>
+      </div>
+    </>}
     <Field label="Notas"><Textarea name="notes" value={datos.notes} onChange={(_, d) => setDatos(v => ({ ...v, notes: d.value }))} /></Field>
     <div className="cart-foot">
       <div className="cart-total"><span>Total</span><strong>{money(totalCarrito)}</strong></div>

@@ -442,6 +442,14 @@ body{background:var(--j-beige);color:var(--j-chocolate)}
 .adm-checks{display:flex;flex-wrap:wrap;gap:8px 14px}
 .adm-checks label{display:flex;align-items:center;gap:6px;color:var(--j-ink);font-size:13px;cursor:pointer}
 .adm-checks input{accent-color:var(--j-caramel)}
+.adm-create-variants h3{margin:0 0 4px;font-size:15px}
+.adm-create-variants fieldset{display:grid;gap:10px}
+.adm-create-variants fieldset>input{width:100%;padding:9px 10px;border:1px solid var(--j-line);background:var(--j-paper);color:var(--j-ink);font:inherit;font-size:13px}
+.adm-create-variants fieldset>input:focus{outline:2px solid var(--j-caramel);outline-offset:-1px}
+.cart-delivery-options{display:grid;gap:10px;margin:0;padding:12px;border:1px solid var(--j-line)}
+.cart-delivery-options legend{padding:0 5px;color:var(--j-muted);font-size:12px;font-weight:700}
+.cart-delivery-options label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.cart-delivery-options input{accent-color:var(--j-caramel)}
 .adm-session-form{display:grid;gap:16px;margin-bottom:28px;padding:20px;background:var(--j-paper);border:1px solid var(--j-line)}
 .adm-session-form-title{font-size:16px;font-weight:700}
 .adm-session-visible{display:flex;align-items:center;gap:7px;color:var(--j-muted);font-size:13px}
@@ -635,17 +643,16 @@ section[id]{scroll-margin-top:92px}
 .hero-copy{
   max-width:900px;
   margin:0 auto 18px;
-  color:var(--j-chocolate);
+  color:var(--j-chocolate-deep);
   font-size:clamp(20px,2.4vw,30px);
   line-height:1.35;
 }
 .hero-copy--lead{
   max-width:960px;
   margin-bottom:26px;
-  font-size:clamp(28px,3.8vw,52px);
-  font-weight:500;
+  font-size:clamp(32px,4.2vw,58px);
+  font-weight:600;
   line-height:1.1;
-  letter-spacing:.005em;
 }
 
 .premium{background:var(--j-beige)}
@@ -673,5 +680,5 @@ section[id]{scroll-margin-top:92px}
   }
   .hero-content{margin-top:10px}
   .hero-copy{font-size:20px;line-height:1.4}
-  .hero-copy--lead{font-size:clamp(25px,7vw,34px);line-height:1.14}
+  .hero-copy--lead{font-size:clamp(27px,7.2vw,38px);font-weight:600;line-height:1.12}
 }

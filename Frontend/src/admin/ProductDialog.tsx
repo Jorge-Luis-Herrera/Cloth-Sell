@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type CatalogSession, type PremiumInput, type Product, type ProductImage, type ProductInput } from '../api';
+import { api, SUGGESTED_COLORS, SUGGESTED_SIZES, type CatalogSession, type PremiumInput, type Product, type ProductImage, type ProductInput } from '../api';
 import { Confirm, useToast } from './ui';
 import { VariantsEditor } from './VariantsEditor';
 
@@ -18,6 +18,13 @@ type Pending = { key: string; file: File; preview: string; variantId?: string };
 
 let seq = 0;
 const key = () => `pending-${++seq}`;
+const uniqueChoices = (selected: string[], custom: string) => {
+  const choices = new Map<string, string>();
+  for (const value of [...selected, ...custom.split(',').map((item) => item.trim()).filter(Boolean)]) {
+    if (!choices.has(value.toLowerCase())) choices.set(value.toLowerCase(), value);
+  }
+  return [...choices.values()];
+};
 
 export function ProductDialog({ token, product, onClose, onChanged }: { token: string; product: Product | null; onClose: () => void; onChanged: () => Promise<void> | void }) {
   const toast = useToast();
@@ -37,6 +44,10 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
   const [busyImage, setBusyImage] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [editingAlt, setEditingAlt] = useState<{ id: string; value: string } | null>(null);
+  const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
+  const [selectedColors, setSelectedColors] = useState<string[]>([]);
+  const [customSizes, setCustomSizes] = useState('');
+  const [customColors, setCustomColors] = useState('');
 
   // Ficha premium: solo se envia si la casilla esta marcada. Los campos vacios se guardan
   // vacios y la tienda simplemente no pinta esa fila (no se rellenan con datos inventados).
@@ -220,6 +231,9 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
       };
     }
 
+    const sizesToCreate = isNew ? uniqueChoices(selectedSizes, customSizes) : [];
+    const colorsToCreate = isNew ? uniqueChoices(selectedColors, customColors) : [];
+
     setSaving(true);
     try {
       const payload: ProductInput = { name: name.trim(), description: description.trim(), basePrice: price, published, isPremium, premiumRank: rank, premium };
@@ -231,9 +245,20 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
         toast.success('Cambios guardados.');
       } else {
         const created = await api.createProduct(token, payload);
+        let variantFailures = 0;
+        for (const size of sizesToCreate) {
+          for (const color of colorsToCreate) {
+            try {
+              await api.saveVariant(token, created.id, { size, color, sku: null, priceOverride: null, isActive: true });
+            } catch {
+              variantFailures += 1;
+            }
+          }
+        }
         await uploadAll(created.id);
         await api.setProductSession(token, created.id, sessionId || null);
-        toast.success('Producto creado.');
+        if (variantFailures) toast.error(`Producto creado, pero falló el guardado de ${variantFailures} combinaciones. Puedes completarlas al editarlo.`);
+        else toast.success('Producto creado.');
       }
       await onChanged();
       onClose();
@@ -256,7 +281,7 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
         <header className="adm-modal-head">
           <div>
             <h2>{isNew ? 'Nuevo producto' : 'Editar producto'}</h2>
-            <p>{isNew ? 'Nombre, precio y fotos. Las tallas se anaden despues.' : product?.name}</p>
+            <p>{isNew ? 'Nombre, precio, variantes y fotos.' : product?.name}</p>
           </div>
           <button type="button" className="adm-btn adm-btn-sm" onClick={closeSafely} aria-label="Cerrar" disabled={busy}>
             &times;
@@ -296,6 +321,28 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
             <label htmlFor="p-desc">Descripcion</label>
             <textarea id="p-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Algodon organico, corte holgado, disponible en tres colores..." disabled={busy} />
           </div>
+
+          {isNew && <section className="adm-variant-picker adm-create-variants" aria-label="Tallas y colores del producto">
+            <div>
+              <h3>Tallas y colores</h3>
+              <p className="adm-hint">Selecciona las opciones disponibles; se creará una variante por cada combinación.</p>
+            </div>
+            <fieldset>
+              <legend>Tallas</legend>
+              <div className="adm-checks">
+                {SUGGESTED_SIZES.map((size) => <label key={size}><input type="checkbox" checked={selectedSizes.includes(size)} onChange={() => setSelectedSizes((current) => current.includes(size) ? current.filter((value) => value !== size) : [...current, size])} disabled={busy} />{size}</label>)}
+              </div>
+              <input aria-label="Otras tallas, separadas por comas" value={customSizes} onChange={(e) => setCustomSizes(e.target.value)} placeholder="Otras tallas: 34, 36, 38" disabled={busy} />
+            </fieldset>
+            <fieldset>
+              <legend>Colores</legend>
+              <div className="adm-checks">
+                {SUGGESTED_COLORS.map((color) => <label key={color}><input type="checkbox" checked={selectedColors.includes(color)} onChange={() => setSelectedColors((current) => current.includes(color) ? current.filter((value) => value !== color) : [...current, color])} disabled={busy} />{color}</label>)}
+              </div>
+              <input aria-label="Otros colores, separados por comas" value={customColors} onChange={(e) => setCustomColors(e.target.value)} placeholder="Otros colores: Coral, Vino" disabled={busy} />
+            </fieldset>
+            <span className="adm-hint">{uniqueChoices(selectedSizes, customSizes).length} tallas × {uniqueChoices(selectedColors, customColors).length} colores</span>
+          </section>}
 
           <div className="adm-premium" data-on={isPremium || undefined}>
             <label className="adm-premium-toggle">
@@ -349,9 +396,25 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
                   <span className="adm-hint">Debe sumar 100 %. Se pinta como barra de composición.</span>
                 </div>
 
-                {/* La clienta pidió quitar de este formulario Gramaje, Tirada, Origen y
-                    Cuidados. Se conservan en el estado para no borrar los datos de una
-                    prenda ya guardada al editarla; simplemente dejan de mostrarse. */}
+                <div className="adm-row2">
+                  <div className="adm-field">
+                    <label htmlFor="p-gsm">Gramaje (g/m²)</label>
+                    <input id="p-gsm" type="number" min="0.01" step="0.01" value={gsm} onChange={(e) => setGsm(e.target.value)} placeholder="180" disabled={busy} />
+                  </div>
+                  <div className="adm-field">
+                    <label htmlFor="p-limited">Tirada (unidades)</label>
+                    <input id="p-limited" type="number" min="0" step="1" value={limitedUnits} onChange={(e) => setLimitedUnits(e.target.value)} placeholder="50" disabled={busy} />
+                  </div>
+                </div>
+                <div className="adm-field">
+                  <label htmlFor="p-origin">Origen</label>
+                  <input id="p-origin" value={origin} onChange={(e) => setOrigin(e.target.value)} placeholder="País o región de fabricación" disabled={busy} />
+                </div>
+                <div className="adm-field">
+                  <label htmlFor="p-care">Cuidados</label>
+                  <textarea id="p-care" value={care} onChange={(e) => setCare(e.target.value)} placeholder={'Lavar a máquina en frío\nNo usar lejía'} disabled={busy} />
+                  <span className="adm-hint">Escribe un cuidado por línea.</span>
+                </div>
                 <div className="adm-field">
                   <label>Ensayos</label>
                   {tests.map((ensayo, index) => (
