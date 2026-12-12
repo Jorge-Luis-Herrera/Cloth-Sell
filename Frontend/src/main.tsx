@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Button, createLightTheme, Field, FluentProvider, Input, Select, Spinner, Tab, TabList, Textarea, Toaster, useId, useToastController, Toast, ToastTitle, type BrandVariants } from '@fluentui/react-components';
 import { STORE_CURRENCY, STORE_LOCALE, api, CartLine, CatalogSession, Order, Product, ProductImage, Variant } from './api';
 import { AdminApp } from './admin/AdminApp';
+import { ChristmasDecor } from './ChristmasDecor';
 import { PremiumSection } from './PremiumSection';
 import './styles.css';
 
@@ -289,7 +290,7 @@ function Storefront() {
   // Si el pedido se queda sin prendas, el panel se esconde solo.
   useEffect(() => { if (cart.length === 0 && !checkout) setCartOpen(false); }, [cart.length, checkout]);
   const totalCarrito = cart.reduce((sum, line) => sum + (line.variant.price * line.quantity), 0);
-  const add = (product: Product, variant: Variant) => { setCart(current => { const found = current.find(line => line.variant.id === variant.id); return found ? current.map(line => line.variant.id === variant.id ? { ...line, quantity: line.quantity + 1 } : line) : [...current, { product, variant, quantity: 1 }]; }); setCartOpen(true); };
+  const add = (product: Product, variant: Variant) => { setCart(current => { const found = current.find(line => line.variant.id === variant.id); return found ? current.map(line => line.variant.id === variant.id ? { ...line, quantity: line.quantity + 1 } : line) : [...current, { product, variant, quantity: 1 }]; }); setCartOpen(true); window.dispatchEvent(new CustomEvent('jenny:cart-add')); };
   /** Sube o baja la cantidad de una línea; si llega a cero, la quita del pedido. */
   const changeQty = (variantId: string, delta: number) => setCart(current => current.flatMap(line => { if (line.variant.id !== variantId) return [line]; const next = Math.max(line.quantity + delta, 0); return next <= 0 ? [] : [{ ...line, quantity: next }]; }));
   /** Quita una prenda entera del pedido. */
@@ -547,7 +548,7 @@ function Storefront() {
     </div>}
   </>}
 </aside>
-{cart.length > 0 && !cartOpen && <button type="button" className="cart-fab" aria-label={`Abrir carrito (${cart.length})`} onClick={() => setCartOpen(true)}>🛍️<span>{cart.length}</span></button>}</>;
+{cart.length > 0 && !cartOpen && <button type="button" className="cart-fab" aria-label={`Abrir carrito (${cart.length})`} onClick={() => setCartOpen(true)}>🛍️<span>{cart.length}</span></button>}<ChristmasDecor /></>;
 }
 
 /** El panel ya no tiene boton en la web: se entra por la URL /#admin y se sale cerrando sesion
