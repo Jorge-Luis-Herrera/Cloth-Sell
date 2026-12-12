@@ -654,6 +654,14 @@ section[id]{scroll-margin-top:92px}
   font-weight:600;
   line-height:1.1;
 }
+.hero-copy--promo{
+  max-width:640px;
+  margin-bottom:24px;
+  color:var(--j-muted);
+  font-size:clamp(15px,1.6vw,19px);
+  line-height:1.5;
+  letter-spacing:.01em;
+}
 
 .premium{background:var(--j-beige)}
 .premium-stage{background:var(--j-caramel)}
