@@ -99,14 +99,12 @@
     radial-gradient(90% 100% at 62% 0%,#fff 0 30%,transparent 65%)}
 @keyframes xmas-nieve-card{from{opacity:.6}to{opacity:.95}}
 
-.xmas-on .pcard-media::before{content:"";position:absolute;z-index:3;top:0;right:14px;width:36px;height:62px;pointer-events:none;transform-origin:top center;animation:xmas-colgar 4.6s ease-in-out infinite alternate;
-  background:
-    linear-gradient(#6f4b2e,#6f4b2e) 50% 0/1px 26px no-repeat,
-    linear-gradient(#e8b04b,#e8b04b) 50% 24px/7px 4px no-repeat,
-    radial-gradient(circle at 50% 42px,#c94f4f 0 10px,#8f2e2e 11px,transparent 12px),
-    radial-gradient(circle at 44% 38px,rgba(255,255,255,.8) 0 2px,transparent 3px)}
+.xmas-ornament{display:none}
+.xmas-on .xmas-ornament{display:block;position:absolute;z-index:3;top:0;right:14px;width:32px;height:60px;pointer-events:none;transform-origin:top center;animation:xmas-colgar 4.6s ease-in-out infinite alternate}
+.xmas-ornament::before{content:"";position:absolute;top:0;left:50%;width:1px;height:24px;background:#6f4b2e}
+.xmas-ornament svg{display:block;margin:22px auto 0;overflow:visible;filter:drop-shadow(0 2px 2px rgba(43,41,39,.18))}
 @keyframes xmas-colgar{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
-.xmas-on .pcard-premium{top:54px}
+.xmas-on .pcard-premium{top:56px}
 
 .xmas-on .pcard-media::after{content:"✦";position:absolute;z-index:2;top:10px;left:12px;color:#fff3cf;font-size:18px;text-shadow:0 0 10px #fff3cf;opacity:0;transform:scale(.4);transition:opacity .3s,transform .3s;pointer-events:none}
 .xmas-on .pcard:hover .pcard-media::after{opacity:1;transform:scale(1) rotate(35deg);animation:xmas-chispa 1.4s ease-in-out infinite}
@@ -162,7 +160,7 @@
   .xmas-on .marquee-dot::after,.xmas-on .hero-copy--lead,
   .xmas-on .hero-content button::after,.xmas-on .brand::after,
   .xmas-on .catalog::before,.xmas-on .pcard::before,
-  .xmas-on .pcard-media::before,.xmas-on .pcard-media::after,.xmas-on .pcard-price,
+  .xmas-on .pcard-media::after,.xmas-on .xmas-ornament,.xmas-on .pcard-price,
   .xmas-on .premium-head::after,.xmas-on .sheet::before,
   .xmas-on .cart-fab::before,.xmas-on .cart-fab::after,
   .xmas-on .cart-empty::before,.xmas-on .fui-Toast::after,

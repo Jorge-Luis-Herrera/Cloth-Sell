@@ -4,6 +4,7 @@ import { Button, createLightTheme, Field, FluentProvider, Input, Select, Spinner
 import { STORE_CURRENCY, STORE_LOCALE, api, CartLine, CatalogSession, Order, Product, ProductImage, Variant } from './api';
 import { AdminApp } from './admin/AdminApp';
 import { ChristmasDecor } from './ChristmasDecor';
+import { XmasOrnament } from './XmasOrnament';
 import { PremiumSection } from './PremiumSection';
 import './styles.css';
 
@@ -72,9 +73,9 @@ const PAGE_SIZE = 12;
  *  propio border-radius de 4px y dejaba las esquinas puntiagudas). Es puro React +
  *  CSS: esquinas redondeadas, sombra suave, imagen que hace zoom al pasar el ratón
  *  y las imágenes en `loading="lazy"` para no perder velocidad de carga. */
-function ProductCard({ product, variant, activeVariantId, onOpen, onSelectVariant, onAdd }: {
+function ProductCard({ product, variant, activeVariantId, onOpen, onSelectVariant, onAdd, indice }: {
   product: Product; variant?: Variant; activeVariantId?: string;
-  onOpen: () => void; onSelectVariant: (id: string) => void; onAdd: () => void;
+  onOpen: () => void; onSelectVariant: (id: string) => void; onAdd: () => void; indice: number;
 }) {
   const disponible = Boolean(variant);
   const portada = variant && product.images.find((image) => image.variantId === variant.id)
@@ -87,6 +88,7 @@ function ProductCard({ product, variant, activeVariantId, onOpen, onSelectVarian
           ? <img src={portada.url} alt={portada.altText} loading="lazy" decoding="async" />
           : <span className="pcard-initial">{product.name.slice(0, 1)}</span>}
         {product.isPremium && <span className="pcard-premium">Premium</span>}
+        <XmasOrnament variante={indice} />
         <span className="pcard-hint">Ver detalles</span>
       </button>
       <div className="pcard-body">
@@ -404,7 +406,7 @@ function Storefront() {
             activeSession !== null
               ? <div className="catalog-empty-shelf"><p className="catalog-empty">{busqueda ? <>No hay prendas en «{sessions.find(s => s.id === activeSession)?.name ?? 'esta sesión'}» que cuenten con «{busqueda}».</> : <>Aún no hay prendas en «{sessions.find(s => s.id === activeSession)?.name ?? 'esta sesión'}».</>}</p><button type="button" className="adm-pill" onClick={() => { setActiveSession(null); setQuery(''); }}>Ver todas las sesiones</button></div>
               : <p className="catalog-empty">{busqueda ? <>No hay prendas que cuenten con «{busqueda}».</> : 'Todavía no hay prendas publicadas.'}</p>
-          ) : <div className="product-grid">{products.map(product => { const variant = product.variants.find(v => v.id === selected[product.id]) || product.variants[0]; return <ProductCard key={product.id} product={product} variant={variant} activeVariantId={variant?.id} onOpen={() => setDetail(product)} onSelectVariant={id => setSelected({ ...selected, [product.id]: id })} onAdd={() => { if (variant) add(product, variant); }} />})}</div>}</div>
+          ) : <div className="product-grid">{products.map((product, i) => { const variant = product.variants.find(v => v.id === selected[product.id]) || product.variants[0]; return <ProductCard key={product.id} product={product} variant={variant} activeVariantId={variant?.id} indice={i} onOpen={() => setDetail(product)} onSelectVariant={id => setSelected({ ...selected, [product.id]: id })} onAdd={() => { if (variant) add(product, variant); }} />})}</div>}</div>
           <div className="catalog-more" ref={sentinel}>
             {loadingMore ? <Spinner size="tiny" label="Cargando más prendas" /> : hasMore ? <Button appearance="outline" onClick={() => void loadMore()}>Cargar más prendas</Button> : products.length > 0 && <p className="catalog-count">Has visto las {total} {total === 1 ? 'prenda' : 'prendas'} de la temporada.</p>}
           </div></section><section id="historia" className="manifesto" aria-labelledby="manifesto-title">
