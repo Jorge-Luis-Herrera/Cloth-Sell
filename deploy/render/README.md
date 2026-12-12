@@ -46,8 +46,9 @@ disco de Render es efímero y el servicio duerme, `hf_sync.py` guarda `jenny.db`
 
 - Render define `PORT=10000`; el backend ya lee esa variable.
 - `render.yaml` usa `healthCheckPath: /api/health`.
-- Al arrancar, `entrypoint.sh` hace `hf_sync.py pull` y luego levanta la API.
-- Cada 60 s se hace `push` al dataset privado.
+- Al arrancar, `entrypoint.sh` levanta la API de inmediato (Render exige el puerto
+  abierto cuanto antes), descarga el dataset a una carpeta aparte, lo aplica con
+  la API parada y la reinicia. Cada 60 s se hace `push` al dataset privado.
 
 ## Avisos
 

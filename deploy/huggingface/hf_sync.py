@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Sincroniza /app/data y /app/uploads con un dataset privado de Hugging Face."""
+"""Sincroniza la base SQLite y las fotos con un dataset privado de Hugging Face.
+
+Tres pasos separados a propósito: `pull` descarga el dataset a una carpeta
+temporal, `apply` lo copia encima de los datos reales (con la API parada) y
+`push` sube los cambios. Así el arranque del servicio no depende de cuánto
+tarde la descarga.
+"""
 import hashlib
 import json
 import os
@@ -8,13 +14,15 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import HfApi, snapshot_download
 
 REPO = os.environ.get("HF_DATASET_REPO", "")
 TOKEN = os.environ.get("HF_TOKEN", "")
-DATA = Path(os.environ.get("DATABASE_SYNC_DIR", "/app/data"))
-UPLOADS = Path(os.environ.get("UPLOADS_DIR", "/app/uploads"))
-STATE = Path(os.environ.get("HF_SYNC_STATE", "/app/.hf_sync_state.json"))
+APP = Path(os.environ.get("APP_DIR", "/app"))
+DATA = Path(os.environ.get("DATABASE_SYNC_DIR", APP / "data"))
+UPLOADS = Path(os.environ.get("UPLOADS_DIR", APP / "uploads"))
+RESTORE = Path(os.environ.get("HF_RESTORE_DIR", APP / ".restore"))
+STATE = Path(os.environ.get("HF_SYNC_STATE", APP / ".hf_sync_state.json"))
 api = HfApi(token=TOKEN)
 
 
@@ -26,7 +34,63 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
+def _remotos() -> list[str]:
+    return [
+        remote
+        for remote in api.list_repo_files(REPO, repo_type="dataset", token=TOKEN)
+        if remote.startswith("data/") or remote.startswith("uploads/")
+    ]
+
+
+def _copiar(origen: Path, destino: Path) -> None:
+    """Copia atómica: copyfile (no copy2, que conserva el 0444 de la caché de
+    HF y deja el destino en solo lectura) a un temporal y renombrado."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(f".{destino.name}.restore")
+    try:
+        shutil.copyfile(origen, tmp)
+        tmp.chmod(0o664)
+        os.replace(tmp, destino)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    destino.chmod(0o664)
+
+
 def pull() -> None:
+    """Descarga el dataset a RESTORE sin tocar los datos que usa la API."""
+    if RESTORE.exists():
+        shutil.rmtree(RESTORE)
+    RESTORE.mkdir(parents=True, exist_ok=True)
+    remotos = _remotos()
+    state = {}
+    if remotos:
+        # snapshot_download baja los ficheros en paralelo: con la caché fría de
+        # Render, ir uno a uno podía tardar minutos.
+        snapshot = Path(snapshot_download(
+            REPO,
+            repo_type="dataset",
+            token=TOKEN,
+            allow_patterns=remotos,
+            max_workers=8,
+        ))
+        for remote in remotos:
+            origen = snapshot / remote
+            if not origen.is_file():
+                continue
+            destino = RESTORE / remote
+            _copiar(origen, destino)
+            state[remote] = digest(destino)
+            print(f"descargado {remote}", flush=True)
+    STATE.write_text(json.dumps(state))
+
+
+def apply() -> None:
+    """Copia lo descargado encima de /app/data y /app/uploads. La API debe
+    estar parada: aquí se sustituye la base de datos abierta."""
+    if not STATE.exists():
+        raise SystemExit("No hay restauración descargada que aplicar")
+    state = json.loads(STATE.read_text())
     DATA.mkdir(parents=True, exist_ok=True)
     UPLOADS.mkdir(parents=True, exist_ok=True)
     # El proceso corre como `jenny`; sin permiso de escritura en el directorio,
@@ -34,40 +98,27 @@ def pull() -> None:
     # database" aunque el fichero .db sí sea escribible.
     for folder in (DATA, UPLOADS):
         folder.chmod(0o775)
-    state = {}
-    for remote in api.list_repo_files(REPO, repo_type="dataset", token=TOKEN):
-        if not (remote.startswith("data/") or remote.startswith("uploads/")):
+    for remote in state:
+        origen = RESTORE / remote
+        if not origen.is_file():
             continue
-        dest = Path("/app") / remote
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        cached = hf_hub_download(REPO, remote, repo_type="dataset", token=TOKEN)
+        destino = APP / remote
         # Un -wal/-shm viejo junto a una base recién restaurada puede bloquear
         # SQLite o aplicarle transacciones que no corresponden.
         for suffix in ("-wal", "-shm", "-journal"):
-            stale = Path(f"{dest}{suffix}")
+            stale = Path(f"{destino}{suffix}")
             if stale.exists():
                 stale.unlink()
-        # copyfile, no copy2: copy2 conserva el 0444 de la cache de HF y deja
-        # la base en solo lectura. Se copia a un temporal y se renombra para
-        # no tener que abrir un destino que ya pudiera estar en 0444 (el
-        # renombrado solo necesita permiso en la carpeta).
-        tmp = dest.with_name(f".{dest.name}.restore")
-        try:
-            shutil.copyfile(cached, tmp)
-            tmp.chmod(0o664)
-            os.replace(tmp, dest)
-        finally:
-            if tmp.exists():
-                tmp.unlink()
-        dest.chmod(0o664)
-        state[remote] = digest(dest)
-        print(f"restaurado {remote}")
-    STATE.write_text(json.dumps(state))
+        _copiar(origen, destino)
+        print(f"aplicado {remote}", flush=True)
+    shutil.rmtree(RESTORE, ignore_errors=True)
 
 
 def push() -> None:
     if not STATE.exists():
-        pull()
+        # Sin una restauración previa no sabemos qué hay en el dataset: subir
+        # ahora podría pisar la copia buena con una base vacía.
+        print("Sin restauración previa: no se sube nada al dataset")
         return
     state = json.loads(STATE.read_text())
     files = []
@@ -121,4 +172,7 @@ if __name__ == "__main__":
     if not REPO or not TOKEN:
         raise SystemExit("HF_DATASET_REPO y HF_TOKEN son obligatorios")
     action = sys.argv[1] if len(sys.argv) > 1 else "push"
-    (pull if action == "pull" else push)()
+    acciones = {"pull": pull, "apply": apply, "push": push}
+    if action not in acciones:
+        raise SystemExit(f"Acción desconocida: {action} (usa pull, apply o push)")
+    acciones[action]()

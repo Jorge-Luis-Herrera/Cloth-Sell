@@ -8,7 +8,7 @@ a los reinicios del Space.
 
 - `prepare-space.sh`: genera `space/` con el código, un Dockerfile adaptado a HF y el entrypoint.
 - `hf_sync.py`: restaura y sincroniza `data/jenny.db` y `uploads/` con el dataset.
-- `entrypoint.sh`: arranca la API y lanza la sincronización cada 60 s.
+- `entrypoint.sh`: arranca la API, restaura el dataset sin bloquear el puerto y lanza la sincronización cada 60 s.
 - `generate-secrets.sh`: crea `ADMIN_PASSWORD_HASH` y `AUTH_SIGNING_KEY`.
 - `deploy.sh`: crea/actualiza el Space, el dataset y los secrets desde OpenCode.
 
