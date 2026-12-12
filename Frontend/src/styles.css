@@ -662,6 +662,22 @@ section[id]{scroll-margin-top:92px}
   line-height:1.5;
   letter-spacing:.01em;
 }
+.hero-promo-link{
+  color:var(--j-chocolate);
+  font-weight:600;
+  text-decoration:none;
+  border-bottom:1px solid currentColor;
+  transition:color .2s ease,border-color .2s ease;
+}
+.hero-promo-link:hover{
+  color:var(--j-caramel-strong);
+  border-color:var(--j-caramel-strong);
+}
+.hero-promo-link:focus-visible{
+  outline:2px solid var(--j-caramel);
+  outline-offset:4px;
+  border-radius:2px;
+}
 
 .premium{background:var(--j-beige)}
 .premium-stage{background:var(--j-caramel)}
