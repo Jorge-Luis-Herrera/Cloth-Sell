@@ -99,6 +99,15 @@
     radial-gradient(90% 100% at 62% 0%,#fff 0 30%,transparent 65%)}
 @keyframes xmas-nieve-card{from{opacity:.6}to{opacity:.95}}
 
+.xmas-on .pcard-media::before{content:"";position:absolute;z-index:3;top:0;right:14px;width:36px;height:62px;pointer-events:none;transform-origin:top center;animation:xmas-colgar 4.6s ease-in-out infinite alternate;
+  background:
+    linear-gradient(#6f4b2e,#6f4b2e) 50% 0/1px 26px no-repeat,
+    linear-gradient(#e8b04b,#e8b04b) 50% 24px/7px 4px no-repeat,
+    radial-gradient(circle at 50% 42px,#c94f4f 0 10px,#8f2e2e 11px,transparent 12px),
+    radial-gradient(circle at 44% 38px,rgba(255,255,255,.8) 0 2px,transparent 3px)}
+@keyframes xmas-colgar{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+.xmas-on .pcard-premium{top:54px}
+
 .xmas-on .pcard-media::after{content:"✦";position:absolute;z-index:2;top:10px;left:12px;color:#fff3cf;font-size:18px;text-shadow:0 0 10px #fff3cf;opacity:0;transform:scale(.4);transition:opacity .3s,transform .3s;pointer-events:none}
 .xmas-on .pcard:hover .pcard-media::after{opacity:1;transform:scale(1) rotate(35deg);animation:xmas-chispa 1.4s ease-in-out infinite}
 @keyframes xmas-chispa{0%,100%{opacity:.6;transform:scale(.85) rotate(20deg)}50%{opacity:1;transform:scale(1.1) rotate(55deg)}}
@@ -144,13 +153,6 @@
   100%{transform:translate3d(var(--c-dx),calc(var(--c-dy) + 320px),0) rotate(var(--c-rot));opacity:0}
 }
 
-/* ---------- Botón 🎄 ---------- */
-.xmas-toggle{position:fixed;left:16px;bottom:16px;z-index:7;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;border:1px solid var(--j-line, #d8bfa9);background:var(--j-cream, #EBDCCD);color:var(--j-chocolate, #62402D);font-size:22px;line-height:1;cursor:pointer;box-shadow:0 10px 26px #62402d2e;transition:transform .18s ease,opacity .18s ease,filter .18s ease}
-.xmas-toggle:hover{transform:translateY(-2px) rotate(-6deg)}
-.xmas-toggle[data-on="false"]{opacity:.55;filter:grayscale(1)}
-.xmas-toggle[data-on="true"]{animation:xmas-toggle-swing 6s ease-in-out infinite}
-@keyframes xmas-toggle-swing{0%,70%,100%{transform:rotate(0)}75%{transform:rotate(8deg)}80%{transform:rotate(-7deg)}85%{transform:rotate(4deg)}90%{transform:rotate(-2deg)}}
-
 /* ---------- Accesibilidad y ahorro de batería ---------- */
 @media (prefers-reduced-motion: reduce){
   .xmas-snowflake,.xmas-star,.xmas-shooting,.xmas-frost,
@@ -160,16 +162,15 @@
   .xmas-on .marquee-dot::after,.xmas-on .hero-copy--lead,
   .xmas-on .hero-content button::after,.xmas-on .brand::after,
   .xmas-on .catalog::before,.xmas-on .pcard::before,
-  .xmas-on .pcard-media::after,.xmas-on .pcard-price,
+  .xmas-on .pcard-media::before,.xmas-on .pcard-media::after,.xmas-on .pcard-price,
   .xmas-on .premium-head::after,.xmas-on .sheet::before,
   .xmas-on .cart-fab::before,.xmas-on .cart-fab::after,
   .xmas-on .cart-empty::before,.xmas-on .fui-Toast::after,
-  .xmas-on .manifesto-body::after,.xmas-toggle,.xmas-confetti-piece{animation:none!important}
+  .xmas-on .manifesto-body::after,.xmas-confetti-piece{animation:none!important}
   .xmas-snowflake,.xmas-star,.xmas-shooting{display:none}
 }
 
 @media (max-width:760px){
-  .xmas-toggle{left:12px;bottom:12px;width:42px;height:42px;font-size:20px}
   .xmas-on .hero::before,.xmas-on .hero::after{width:96px;height:160px}
   .xmas-on .premium-head::after{display:none}
 }

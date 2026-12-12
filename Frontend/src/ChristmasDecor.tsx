@@ -5,14 +5,12 @@ import './christmas.css';
 /**
  * Capa decorativa de Navidad: SOLO frontend. Nieve, estrellas, luces y guirnaldas
  * hechas con CSS/SVG, sin imágenes nuevas ni llamadas al backend. Todo vive bajo
- * la clase `.xmas-on` en <html>, así se apaga entera con el botón 🎄.
+ * la clase `.xmas-on` en <html>.
  *
  * Rendimiento: se animan únicamente `transform` y `opacity`, la nieve usa
  * posiciones deterministas (no cambian entre renders) y `prefers-reduced-motion`
  * desactiva todo. Accesibilidad: la decoración es `aria-hidden` y no captura clics.
  */
-
-const CLAVE = 'jenny-navidad';
 
 /** Generador pseudoaleatorio con semilla: la nieve queda igual en cada visita. */
 function mulberry32(semilla: number) {
@@ -31,16 +29,11 @@ function esTemporada() {
   return hoy.getMonth() === 11 || (hoy.getMonth() === 0 && hoy.getDate() <= 6);
 }
 
-/** Prioridad: ?navidad=1/0 > elección guardada > fecha de temporada. */
+/** Prioridad: ?navidad=1/0 > fecha de temporada. */
 function estadoInicial() {
   const parametro = new URLSearchParams(window.location.search).get('navidad');
   if (parametro === '1') return true;
   if (parametro === '0') return false;
-  try {
-    const guardado = localStorage.getItem(CLAVE);
-    if (guardado === '1') return true;
-    if (guardado === '0') return false;
-  } catch { /* almacenamiento no disponible */ }
   return esTemporada();
 }
 
@@ -82,7 +75,7 @@ const COLORES = ['#c94f4f', '#e8b04b', '#3e7d5a', '#f2e8d8', '#b98a5c'];
 const EMOJIS = ['', '', '❄', '🎁', '✦'];
 
 export function ChristmasDecor() {
-  const [activa, setActiva] = useState(estadoInicial);
+  const [activa] = useState(estadoInicial);
   const [confeti, setConfeti] = useState<Confeti[]>([]);
   const siguienteId = useRef(0);
 
@@ -113,13 +106,6 @@ export function ChristmasDecor() {
     window.addEventListener('jenny:cart-add', alAnadir);
     return () => window.removeEventListener('jenny:cart-add', alAnadir);
   }, [activa]);
-
-  const alternar = () => {
-    setActiva(actual => {
-      try { localStorage.setItem(CLAVE, actual ? '0' : '1'); } catch { /* sin almacenamiento */ }
-      return !actual;
-    });
-  };
 
   return <>
     {activa && <div className="xmas-layer" aria-hidden="true">
@@ -168,14 +154,5 @@ export function ChristmasDecor() {
         } as EstiloConVariables}
       >{pieza.emoji}</span>)}
     </div>}
-    <button
-      type="button"
-      className="xmas-toggle"
-      data-on={activa}
-      aria-pressed={activa}
-      aria-label={activa ? 'Desactivar decoración navideña' : 'Activar decoración navideña'}
-      title="Decoración navideña"
-      onClick={alternar}
-    >🎄</button>
   </>;
 }
