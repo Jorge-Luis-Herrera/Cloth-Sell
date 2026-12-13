@@ -15,8 +15,10 @@ use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, FromRow, Row, Sqli
 use std::{collections::HashMap, env, net::SocketAddr, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 use subtle::ConstantTimeEq;
 use tower::ServiceBuilder;
-use tower_http::{cors::{Any, CorsLayer}, services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer};
+use tower_http::{compression::CompressionLayer, cors::{Any, CorsLayer}, services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer};
 use uuid::Uuid;
+
+mod imagen;
 
 type HmacSha256 = Hmac<Sha256>;
 const MAX_UPLOAD: usize = 5 * 1024 * 1024;
@@ -458,6 +460,23 @@ fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
+/// Validaciones comunes a toda subida de imagen (fotos de producto y fondos de sesion):
+/// que haya fichero, que no pase del peso maximo, que los bytes sean imagen de verdad
+/// (el tipo se decide por los bytes, no por lo que declara el navegador) y que no exceda
+/// las dimensiones admitidas. Devuelve el tipo de contenido detectado; la optimizacion
+/// al guardar es cosa de `imagen::preparar` y se aplica justo antes de escribir el fichero.
+fn validar_imagen(bytes: &[u8]) -> Result<&'static str, (StatusCode, Json<ErrorBody>)> {
+    if bytes.is_empty() { return Err(bad("No se recibio ningun fichero. El campo debe llamarse \"file\".")) }
+    if bytes.len() > MAX_UPLOAD { return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(ErrorBody { request: format!("La imagen supera el limite de {} MB.", MAX_UPLOAD / 1024 / 1024) }))) }
+    let content_type = sniff_image(bytes).ok_or_else(|| bad("El fichero no es una imagen JPG, PNG o WebP valida."))?;
+    if let Some((width, height)) = image_dimensions(bytes) {
+        if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
+            return Err(bad(&format!("La imagen es de {}x{} px. El maximo son {} px de lado y {} megapixeles. Bajala de tamano antes de subirla.", width, height, MAX_SIDE, MAX_PIXELS / 1_000_000)));
+        }
+    }
+    Ok(content_type)
+}
+
 /// Traduce un fallo de multipart a una respuesta util. Antes todo acababa en un 400
 /// "Could not read image", incluso cuando lo que habia pasado era que la foto era demasiado grande:
 /// el cliente recibia un motivo equivocado y no tenia forma de saber que corregir.
@@ -565,14 +584,7 @@ async fn subir_fondo_sesion(State(state): State<AppState>, headers: HeaderMap, P
             bytes = field.bytes().await.map_err(|e| multipart_error(&e))?.to_vec();
         }
     }
-    if bytes.is_empty() { return Err(bad("No se recibio ningun fichero. El campo debe llamarse \"file\".")) }
-    if bytes.len() > MAX_UPLOAD { return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(ErrorBody { request: format!("La imagen supera el limite de {} MB.", MAX_UPLOAD / 1024 / 1024) }))) }
-    let Some(content_type) = sniff_image(&bytes) else { return Err(bad("El fichero no es una imagen JPG, PNG o WebP valida.")) };
-    if let Some((width, height)) = image_dimensions(&bytes) {
-        if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
-            return Err(bad(&format!("La imagen es de {}x{} px. El maximo son {} px de lado y {} megapixeles. Bajala de tamano antes de subirla.", width, height, MAX_SIDE, MAX_PIXELS / 1_000_000)));
-        }
-    }
+    let content_type = validar_imagen(&bytes)?;
     // Existencia + fondo actual en una sola lectura: distinguimos "la sesion no existe" (404)
     // de "existe pero aun no tiene foto" (sigue, sin nada que borrar).
     let fila_fondo = sqlx::query("SELECT background_image FROM catalog_sessions WHERE id = ?").bind(&id)
@@ -581,7 +593,9 @@ async fn subir_fondo_sesion(State(state): State<AppState>, headers: HeaderMap, P
         return Err((StatusCode::NOT_FOUND, Json(ErrorBody { request: "La sesion no existe o la lista del panel esta desactualizada. Refresca la pagina (F5) e intentalo de nuevo.".into() })));
     };
     let vieja = row_fondo.get::<Option<String>, _>("background_image");
-    let extension = match content_type { "image/jpeg" => "jpg", "image/png" => "png", _ => "webp" };
+    // Se guarda ya optimizada (reducida/recomprimida): es lo que luego sirve cada visita.
+    let foto = imagen::preparar(bytes, content_type).await;
+    let (bytes, extension) = (foto.bytes, foto.extension);
     let key = format!("{}.{extension}", Uuid::new_v4());
     tokio::fs::create_dir_all(&state.uploads).await.map_err(|_| bad("Could not store image"))?;
     tokio::fs::write(state.uploads.join(&key), bytes).await.map_err(|_| bad("Could not store image"))?;
@@ -647,20 +661,14 @@ async fn upload_image(State(state): State<AppState>, headers: HeaderMap, Path(id
             if !value.is_empty() { variant_id = Some(value); }
         }
     }
-    if bytes.is_empty() { return Err(bad("No se recibio ningun fichero. El campo debe llamarse \"file\".")) }
+    let content_type = validar_imagen(&bytes)?;
     if let Some(selected_variant) = &variant_id {
         let belongs = sqlx::query("SELECT 1 FROM product_variants WHERE id = ? AND product_id = ?").bind(selected_variant).bind(&id).fetch_optional(&state.db).await.map_err(|_| bad("No se pudo comprobar la variante."))?.is_some();
         if !belongs { return Err(bad("La variante seleccionada no pertenece a este producto.")); }
     }
-    if bytes.len()>MAX_UPLOAD { return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(ErrorBody { request: format!("La imagen supera el limite de {} MB.", MAX_UPLOAD / 1024 / 1024) }))) }
-    // El tipo se decide por los bytes, no por lo que declara el navegador.
-    let Some(content_type)=sniff_image(&bytes) else { return Err(bad("El fichero no es una imagen JPG, PNG o WebP valida.")) };
-    if let Some((width,height))=image_dimensions(&bytes) {
-        if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
-            return Err(bad(&format!("La imagen es de {}x{} px. El maximo son {} px de lado y {} megapixeles. Bajala de tamano antes de subirla.", width, height, MAX_SIDE, MAX_PIXELS / 1_000_000)));
-        }
-    }
-    let extension=match content_type { "image/jpeg"=>"jpg", "image/png"=>"png", _=>"webp" };
+    // Se guarda ya optimizada (reducida/recomprimida): es lo que luego sirve cada visita.
+    let foto = imagen::preparar(bytes, content_type).await;
+    let (bytes, content_type, extension) = (foto.bytes, foto.content_type, foto.extension);
     let size_bytes=bytes.len() as i64;
     let key=format!("{}.{extension}",Uuid::new_v4());
     tokio::fs::create_dir_all(&state.uploads).await.map_err(|e| { tracing::error!(error = %e, "operacion fallida"); bad("Could not store image") })?;
@@ -806,7 +814,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> { tracing_subscriber::
         .nest_service("/uploads",ServiceBuilder::new().layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"))).service(ServeDir::new(&uploads)))
         .nest_service("/assets",ServiceBuilder::new().layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"))).service(ServeDir::new(frontend_dir.join("assets"))))
         .fallback_service(ServiceBuilder::new().layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))).service(ServeDir::new(&frontend_dir)))
-        .layer(DefaultBodyLimit::max(6*1024*1024)).layer(cors)
+        .layer(DefaultBodyLimit::max(6*1024*1024)).layer(cors).layer(CompressionLayer::new())
         .layer(security_header(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(security_header(header::X_FRAME_OPTIONS, "SAMEORIGIN"))
         .layer(security_header(header::REFERRER_POLICY, "strict-origin-when-cross-origin"))
