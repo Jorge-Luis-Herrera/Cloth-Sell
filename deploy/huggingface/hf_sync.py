@@ -23,7 +23,11 @@ TOKEN = os.environ.get("HF_TOKEN", "")
 # Dataset PUBLICO opcional donde publicar tambien las fotos (CDN de HF):
 # permite servir las imagenes desde HF (egreso gratis) y reservar el
 # ancho de banda de Render para la API. Vacio = no publicar copia publica.
+# `HF_IMAGES_TOKEN` es el token con escritura en ESE dataset (puede ser de
+# la organizacion propietaria, distinto del token de la DB): si se omite
+# se usa TOKEN, el de siempre.
 PUBLIC_IMAGES_REPO = os.environ.get("HF_IMAGES_PUBLIC_REPO", "")
+PUBLIC_IMAGES_TOKEN = os.environ.get("HF_IMAGES_TOKEN", "") or TOKEN
 APP = Path(os.environ.get("APP_DIR", "/app"))
 DATA = Path(os.environ.get("DATABASE_SYNC_DIR", APP / "data"))
 UPLOADS = Path(os.environ.get("UPLOADS_DIR", APP / "uploads"))
@@ -283,7 +287,7 @@ def _upload(files, state):
                     path_in_repo=remote.removeprefix("uploads/"),
                     repo_id=PUBLIC_IMAGES_REPO,
                     repo_type="dataset",
-                    token=TOKEN,
+                    token=PUBLIC_IMAGES_TOKEN,
                 )
             except Exception as e:
                 print(f"AVISO: no se pudo publicar {remote} en el dataset "
