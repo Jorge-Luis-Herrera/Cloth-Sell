@@ -936,6 +936,7 @@ dependencies = [
  "chrono",
  "hmac",
  "image",
+ "image-webp",
  "pbkdf2",
  "serde",
  "serde_json",
