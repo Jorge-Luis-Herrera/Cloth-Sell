@@ -50,6 +50,36 @@ disco de Render es efímero y el servicio duerme, `hf_sync.py` guarda `jenny.db`
   abierto cuanto antes), descarga el dataset a una carpeta aparte, lo aplica con
   la API parada y la reinicia. Cada 60 s se hace `push` al dataset privado.
 
+## Mantener el servicio despierto (temporal)
+
+Un servicio free de Render se duerme tras ~15 min sin tráfico HTTP entrante.
+Para mantenerlo despierto se hace ping desde fuera cada 10 min:
+
+- **Pinger principal: [cron-job.org](https://cron-job.org)** (gratuito, sin
+  tarjeta). Crear un job con:
+  - URL: `https://jenny-clothing.onrender.com/api/health`
+  - Método: GET (respuesta mínima, sin cuerpo necesario)
+  - Programación: cada 10 minutos (`*/10 * * * *`)
+  - Notificaciones por email activadas
+  - Nota: cron-job.org corta cada ejecución a los 30 s. Si el servicio está
+    dormido tardará ~1 min en despertar, así que ese primer ping puede figurar
+    como timeout/error en su historial; la petición igualmente lo despierta y
+    el siguiente ping (10 min después) ya responde en segundos. Que aparezca
+    un timeout aislado en el primer arranque no significa que no funcione.
+- **GitHub Actions NO sirve como pinger periódico**: su `schedule` no garantiza
+  la hora de arranque y en este repo corrió ~1 vez al día entre el 10 y el
+  13-dic-2026 pese al cron `*/10`. El workflow `keepalive.yml` queda solo como
+  disparo manual (`workflow_dispatch`, con `curl --max-time 90` para el
+  arranque en frío).
+- Un ping desde dentro del propio contenedor tampoco vale: al dormirse,
+  Render mata el proceso y su temporizador con él.
+- **Coste**: un servicio despierto 24/7 consume ~720–744 de las 750 horas free
+  mensuales de Render. Es una medida temporal: revisar el consumo a fin de mes
+  y decidir entre seguir en free o pasar a un plan de pago (sin *spin-down*).
+
+Verificación: el historial de cron-job.org no debe tener huecos > 15 min y en
+los logs de Render no debe aparecer ningún *spin-down* entre peticiones.
+
 ## Avisos
 
 - Plan free: el servicio se duerme tras ~15 min sin tráfico; la primera visita tarda.

@@ -1,10 +1,11 @@
 name: Keep Render awake
 
-# Hace ping al health check de Render para evitar que el servicio free se duerma.
-# Nota: los workflows con "schedule" solo corren en la rama por defecto del repo (main).
+# El ping periodico lo hace cron-job.org cada 10 min (ver deploy/render/README.md
+# "Mantener el servicio despierto"): un servicio de Render free se duerme a los
+# 15 min sin trafico y este schedule de GitHub NO es fiable para ese plazo --
+# entre el 10 y el 13-dic-2026 solo corrio 5 veces (~1 al dia en vez de cada
+# 10 min) y 3 fallaron por timeout. Se deja solo como disparo manual.
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -13,12 +14,13 @@ jobs:
   ping:
     name: Ping /api/health
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - name: Ping health endpoint
         env:
           HEALTH_URL: ${{ vars.RENDER_HEALTH_URL || 'https://jenny-clothing.onrender.com/api/health' }}
         run: |
-          curl --fail --silent --show-error --max-time 30 "$HEALTH_URL"
+          # El arranque en frio de Render tarda ~1 min: max-time 90 y un reintento.
+          curl --fail --silent --show-error --max-time 90 --retry 2 --retry-delay 5 "$HEALTH_URL"
           echo
           echo "OK: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"

@@ -232,7 +232,12 @@ fn is_admin(state: &AppState, headers: &HeaderMap) -> bool {
 }
 
 async fn health(State(state): State<AppState>) -> impl IntoResponse {
-    match sqlx::query("SELECT 1").execute(&state.db).await { Ok(_) => (StatusCode::OK, Json(serde_json::json!({"status":"ok","database":"sqlite"}))), Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"status":"unavailable"}))) }
+    // "restored": el entrypoint toca el fichero RESTORED_FILE cuando la DB
+    // del dataset ya esta aplicada. Sin esa marca la API puede estar sirviendo
+    // una base local vacia (restauracion fallida): el health sigue 200 para no
+    // tumbar el despliegue en Render, pero deja el problema visible en el JSON.
+    let restaurada = std::path::Path::new(&env_or("RESTORED_FILE", "/app/.restored")).exists();
+    match sqlx::query("SELECT 1").execute(&state.db).await { Ok(_) => (StatusCode::OK, Json(serde_json::json!({"status":"ok","database":"sqlite","restored":restaurada}))), Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"status":"unavailable","restored":restaurada}))) }
 }
 async fn login(State(state): State<AppState>, ConnectInfo(client): ConnectInfo<SocketAddr>, Json(req): Json<LoginRequest>) -> impl IntoResponse {
     let key = client.ip().to_string();

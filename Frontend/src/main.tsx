@@ -234,9 +234,25 @@ function Storefront() {
   useEffect(() => {
     let cancelado = false;
     setLoading(true);
-    loadPage(busqueda, 1, false)
-      .catch(() => { if (!cancelado) dispatchToast(<Toast><ToastTitle>No pudimos cargar el catálogo.</ToastTitle></Toast>, { intent: 'error' }); })
-      .finally(() => { if (!cancelado) setLoading(false); });
+    // Reintentos con espera creciente: al despertar tras estar dormido o al
+    // aplicar la restauracion, la API puede estar parada unos segundos y el
+    // primer fetch falla; sin reintento la tienda enseñaba el catalogo vacio
+    // hasta el siguiente F5 aunque los datos llegaran instantes despues.
+    const cargar = async (intento: number): Promise<void> => {
+      if (cancelado) return;
+      try {
+        await loadPage(busqueda, 1, false);
+      } catch {
+        if (cancelado) return;
+        if (intento < 3) {
+          await new Promise((resolve) => setTimeout(resolve, [1500, 4000, 8000][intento]));
+          return cargar(intento + 1);
+        }
+        dispatchToast(<Toast><ToastTitle>No pudimos cargar el catálogo.</ToastTitle></Toast>, { intent: 'error' });
+      }
+      if (!cancelado) setLoading(false);
+    };
+    void cargar(0);
     return () => { cancelado = true; };
   }, [busqueda, activeSession]);
 

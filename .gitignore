@@ -23,3 +23,5 @@ deploy/oracle/Caddyfile
 deploy/huggingface/space/
 __pycache__/
 deploy/huggingface/.admin_password
+# Respaldo local de produccion (DB + uploads + JSON): nunca al repo.
+BackUp_DB/
