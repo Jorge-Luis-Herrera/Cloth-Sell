@@ -356,6 +356,9 @@
 .premium-kicker{margin:0 0 24px;font:600 10px/1.5 var(--j-display);letter-spacing:.34em;text-transform:uppercase;color:#f4ece1}
 .premium-title{margin:0;font-family:var(--j-display);font-weight:400;font-size:clamp(24px,3.6vw,46px);line-height:1.08;text-transform:uppercase;letter-spacing:.26em;text-indent:.26em;text-shadow:0 2px 26px rgba(0,0,0,.35);overflow-wrap:anywhere}
 .premium-sub{margin:20px 0 0;font:600 10px/1.6 var(--j-display);letter-spacing:.3em;text-transform:uppercase;color:#f1e7db}
+/* Pista para pasar por la tira de producticos, justo debajo de la frase de la ficha
+   (la línea de «Edición limitada» que se edita en el panel como «Frase de la ficha»). */
+.premium-hint{margin:10px 0 0;font:600 10px/1.6 var(--j-display);letter-spacing:.3em;text-indent:.3em;text-transform:uppercase;color:#f1e7db;opacity:.72}
 /* Fila de producticos tal como la referencia: rectangulares a los bordes (sin margenes),
    cuadradas de esquina y lo mas pegadas posibles entre si, flotando en el centro de la foto.
    Con mas de 4 prendas es una tira deslizable: la minibarra de scroll queda debajo. */

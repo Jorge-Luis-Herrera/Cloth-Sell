@@ -18,10 +18,11 @@ function lineaTecnica(product: Product) {
 
 /**
  * Serie premium al estilo de la referencia (Estilo_de_Premium.jpeg): fondo fijo, oscurecido,
- * con el nombre del activo en el centro y debajo una fila de hasta 4 producticos limpios que
- * ocupa el ancho. Tocar un productico elige la prenda y actualiza las letras y los datos de
- * abajo; con mas de 4 prendas la fila se desliza de lado para pasar por todas. La ficha
- * completa sigue en la hoja de producto.
+ * con el nombre del activo en el centro, su frase de la ficha debajo («Edición limitada» si
+ * no hay frase en el panel) y la pista «Desliza >>>» bajo esa frase. Debajo va una fila de
+ * hasta 4 producticos limpios que ocupa el ancho. Tocar un productico elige la prenda y
+ * actualiza las letras y los datos de abajo; con mas de 4 prendas la fila se desliza de
+ * lado para pasar por todas. La ficha completa sigue en la hoja de producto.
  */
 export function PremiumSection({ items, onOpen }: { items: Product[]; onOpen: (product: Product) => void }) {
   const [activo, setActivo] = useState(0);
@@ -67,6 +68,7 @@ export function PremiumSection({ items, onOpen }: { items: Product[]; onOpen: (p
           <p className="premium-kicker">¿Buscas una prenda exclusiva?</p>
           <h2 className="premium-title">{producto.name}</h2>
           <p className="premium-sub">{ficha?.tagline || 'Edición limitada'}</p>
+          <p className="premium-hint" aria-hidden="true">Desliza {'>>>'}</p>
         </div>
 
         {/* Producticos limpios (sin texto) en el centro de la foto: con mas de 4, la tira

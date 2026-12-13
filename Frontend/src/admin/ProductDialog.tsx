@@ -363,7 +363,8 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
                   </div>
                   <div className="adm-field">
                     <label htmlFor="p-tagline">Frase de la ficha</label>
-                    <input id="p-tagline" type="text" value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Lino europeo tejido en Portugal" maxLength={120} disabled={busy} />
+                    <input id="p-tagline" type="text" value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Edición limitada" maxLength={120} disabled={busy} />
+                    <span className="adm-hint">Es la línea que sale bajo el nombre en la Serie premium (p. ej. «Edición limitada»); debajo, la tienda muestra «Desliza &gt;&gt;&gt;». Si lo dejas vacío, se pone «Edición limitada».</span>
                   </div>
                 </div>
 

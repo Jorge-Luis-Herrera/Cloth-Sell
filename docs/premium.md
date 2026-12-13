@@ -13,7 +13,10 @@ paso. **Nada de eso se inventa**: la tienda solo pinta los campos que se rellena
 2. Marcar **Producto premium**.
 3. Rellenar lo que exista de verdad. Todo es opcional salvo el nombre y el precio:
    - **Orden en la serie**: numero menor = antes. Vacio = al final.
-   - **Frase de la ficha**: una linea, la que abre la ficha (p. ej. "Lino europeo tejido en Portugal").
+   - **Frase de la ficha**: una linea, la que abre la ficha y la que se ve en la tienda bajo el
+     nombre de la prenda, en la Serie premium (p. ej. "Edición limitada"). Si queda vacia, la
+     tienda pone "Edición limitada". Debajo de esa linea la tienda muestra siempre la pista
+     "Desliza >>>" para pasar por la tira de prendas.
    - **Composicion**: fibra + porcentaje. Si se rellena, **debe sumar 100 %**.
    - **Gramaje** (g/m²), **origen**, **tirada** (unidades).
    - **Cuidados**: uno por linea.
@@ -28,7 +31,8 @@ Quitar la marca **no borra la ficha**: se conserva por si se vuelve a activar.
 - Seccion `#premium` entre el hero y `#catalogo`; solo aparece si hay prendas premium publicadas.
 - Enlace **Premium** en la barra superior, solo cuando la seccion existe.
 - Se presenta como un **carrusel editorial**: una prenda destacada a lo grande, con la foto a sangre
-  y el texto encima (pregunta, nombre en serif con mucho tracking y frase de la ficha). Debajo, una
+  y el texto encima (pregunta, nombre en serif con mucho tracking y frase de la ficha —"Edición
+  limitada" si no hay frase en el panel—, con la pista "Desliza >>>" justo debajo). Debajo, una
   tira de miniaturas que se **desliza de lado** (swipe en el movil, rueda/arrastre en el escritorio)
   y unas flechas en escritorio. Al tocar una miniatura cambia la prenda destacada.
 - Al pie de la foto, en mono: composicion, gramaje y origen (solo los campos rellenos), precio y
