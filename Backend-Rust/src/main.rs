@@ -696,7 +696,7 @@ async fn upload_image(State(state): State<AppState>, headers: HeaderMap, Path(id
         if !belongs { return Err(bad("La variante seleccionada no pertenece a este producto.")); }
     }
     // Se guarda ya optimizada (reducida/recomprimida), con su miniatura para tarjetas:
-    // la ficha y el zoom usan la principal (720 px), el catalogo la miniatura (600 px).
+    // la ficha y el zoom usan la principal (1200 px), el catalogo la miniatura (600 px).
     let (foto, miniatura) = imagen::preparar_con_miniatura(bytes, content_type).await;
     let (bytes, content_type, extension) = (foto.bytes, foto.content_type, foto.extension);
     let size_bytes=bytes.len() as i64;

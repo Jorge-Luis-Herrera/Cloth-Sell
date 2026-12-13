@@ -2,9 +2,10 @@
 //!
 //! Las fotos originales de movil llegan a 4000 px y varios MB, y se sirven tal cual en
 //! cada visita: guardarlas reducidas y recomprimidas es el mayor ahorro de ancho de
-//! banda en Render. En la tienda la foto mas grande se ve a ~440 px CSS (la ficha) y
-//! las tarjetas a ~350-400 px, asi que 720 px de lado dan ~1,6-2x (retina) en ambos
-//! sitios sin que se note la bajada. Las fotos opacas se guardan en el formato que
+//! banda en Render. La foto principal se guarda a 1200 px de lado —suficiente para la
+//! ficha (~440 px CSS) y el zoom con nitidez en pantallas retina— y cada producto
+//! guarda ademas una miniatura de 600 px para las tarjetas, que es donde se descarga
+//! la mayoria de veces; ahi prima el peso, no la resolucion. Las fotos opacas se guardan en el formato que
 //! menos pese entre JPEG y WebP con perdida; las que tienen transparencia se quedan
 //! en WebP sin perdida. Las fotos de producto guardan ademas una miniatura de
 //! 600 px para las tarjetas, que es donde se descarga la mayoria de veces; la
@@ -14,7 +15,7 @@ use image::{codecs::{jpeg::JpegEncoder, webp::WebPEncoder}, imageops::FilterType
 use image_webp::{ColorType as WebpColor, EncoderParams, WebPEncoder as WebpEncoderVP8};
 
 /// Lado maximo y calidades de salida de la foto principal y de su miniatura.
-const MAX_LADO: u32 = 720;
+const MAX_LADO: u32 = 1200;
 const CALIDAD_JPEG: u8 = 78;
 // WebP q70 medido sobre el catalogo real: ~25% mas pequeno que JPEG q78 con
 // calidad perceptual equivalente o mejor (WebP codifica mas efficient por bit).
@@ -70,7 +71,7 @@ pub async fn miniatura_de(bytes: Vec<u8>, content_type: String, extension: Strin
         .flatten()
 }
 
-/// Re-codifica una foto ya guardada con las mismas reglas que al subirla (720 px,
+/// Re-codifica una foto ya guardada con las mismas reglas que al subirla (1200 px,
 /// formato mas pequeno). La usa el reproceso de fotos antiguas; `None` si no
 /// decodifica o el resultado no pesa menos, y la foto se queda como esta.
 pub async fn reoptimizar(bytes: Vec<u8>, content_type: String) -> Option<FotoGuardada> {

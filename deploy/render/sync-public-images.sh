@@ -2,7 +2,7 @@
 # Sincroniza las fotos que falten en el dataset PUBLICO de imagenes
 # (jenstudio/jenny-imagenes) comparando contra la DB actual del dataset
 # privado (product_images + fondos de sesion). Sube solo las que faltan,
-# comprimidas a 720 px como las demas copias publicas.
+# comprimidas a 1200 px como las demas copias publicas.
 #
 # Uso: ./sync-public-images.sh
 # Tokens (nunca en git):
@@ -57,7 +57,7 @@ if not faltan:
     print("Nada que subir: el dataset publico esta al dia.")
     raise SystemExit
 
-MAX_LADO = 720
+MAX_LADO = 1200
 with tempfile.TemporaryDirectory() as td:
     for nombre in faltan:
         origen = Path(hf_hub_download(old_repo, f"uploads/{nombre}", repo_type="dataset", token=old_tok))
