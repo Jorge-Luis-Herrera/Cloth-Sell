@@ -1,3 +1,11 @@
+/**
+ * Base de la API. Vacia = mismo origen (el despliegue normal en Render, donde
+ * la API y el frontend los sirve el mismo contenedor). Se fija en tiempo de
+ * build (`VITE_API_BASE_URL`) solo para el despliegue estatico en Hugging
+ * Face durante eventos: ahi el frontend vive en HF y la API sigue en Render.
+ */
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
+
 export type Variant = { id: string; size: string; color: string; sku?: string; price: number; priceOverride?: number | null; isActive: boolean };
 export type ProductImage = { id: string; url: string; altText: string; variantId?: string | null };
 
@@ -106,7 +114,7 @@ const leer = async (response: Response) => {
  * Solo se anade Content-Type si hay cuerpo: en un GET o un DELETE sin cuerpo sobra y evita ruido.
  */
 const json = async (path: string, init?: RequestInit) => {
-  const response = await fetch(path, { ...init, headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } });
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } });
   if (!response.ok) throw new Error(mensajeDeError(await response.text(), response.status));
   return leer(response);
 };
@@ -127,7 +135,7 @@ export type ProgressHandler = (percent: number | null, loaded: number, total: nu
 const upload = (path: string, token: string, form: FormData, onProgress?: ProgressHandler) =>
   new Promise<unknown>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', path);
+    xhr.open('POST', `${API_BASE}${path}`);
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     if (onProgress) xhr.upload.onprogress = (e) => onProgress(e.lengthComputable ? Math.round((e.loaded / e.total) * 100) : null, e.loaded, e.total);
     xhr.onload = () => {

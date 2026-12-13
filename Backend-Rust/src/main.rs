@@ -164,7 +164,7 @@ async fn product_views(state: &AppState, products: Vec<ProductRow>, base: &str) 
     let mut imagenes: HashMap<String, Vec<ImageView>> = HashMap::new();
     for fila in consulta_imagenes.fetch_all(&state.db).await? {
         imagenes.entry(fila.product_id.clone()).or_default().push(ImageView {
-            id: fila.id, url: format!("{base}/uploads/{}", fila.blob_key), content_type: fila.content_type,
+            id: fila.id, url: url_imagen(base, &fila.blob_key), content_type: fila.content_type,
             size_bytes: fila.size_bytes, sort_order: fila.sort_order, alt_text: fila.alt_text, variant_id: fila.variant_id });
     }
 
@@ -474,7 +474,7 @@ impl SessionRow {
     /// La base de datos guarda la clave del fichero en /uploads; al cliente se le entrega
     /// la URL completa (con el esquema publico) como con las fotos de producto.
     fn con_url_de_fondo(self, base: &str) -> Self {
-        SessionRow { background_image: self.background_image.map(|key| format!("{base}/uploads/{key}")), ..self }
+        SessionRow { background_image: self.background_image.map(|key| url_imagen(base, &key)), ..self }
     }
 }
 
@@ -482,6 +482,18 @@ impl SessionRow {
 /// decidir entre http (local) y https (produccion) en las URLs de /uploads.
 fn url_publica(headers: &HeaderMap) -> String {
     format!("{}://{}", env_or("PUBLIC_SCHEME", "http"), headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("localhost"))
+}
+
+/// URL publica de una fotografia guardada. Por defecto se sirve desde el
+/// propio servicio (`/uploads`), pero `IMAGES_BASE_URL` permite servirlas
+/// desde un CDN externo (p. ej. un dataset publico de Hugging Face) para
+/// no gastar el ancho de banda de Render en imagenes durante eventos de
+/// trafico alto: el origen solo paga HTML/API, las fotos las paga el CDN.
+fn url_imagen(base: &str, clave: &str) -> String {
+    match env::var("IMAGES_BASE_URL") {
+        Ok(s) if !s.trim().is_empty() => format!("{}/{clave}", s.trim().trim_end_matches('/')),
+        _ => format!("{base}/uploads/{clave}"),
+    }
 }
 
 #[derive(Deserialize)]
@@ -582,7 +594,7 @@ async fn subir_fondo_sesion(State(state): State<AppState>, headers: HeaderMap, P
     }
     if let Some(clave_vieja) = vieja { let _ = tokio::fs::remove_file(state.uploads.join(clave_vieja)).await; }
     let base = url_publica(&headers);
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "backgroundImage": format!("{base}/uploads/{key}") }))).into_response())
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "backgroundImage": url_imagen(&base, &key) }))).into_response())
 }
 
 /// Quita la foto de fondo de una sesion (el boton vuelve al estilo liso) y borra su fichero.
@@ -770,10 +782,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> { tracing_subscriber::
         .route("/api/health",get(health))
         .route("/api/auth/login",post(login))
         .route("/api/auth/logout",post(logout))
-        .route("/api/products",get(list_products))
-        .route("/api/sessions",get(list_sessions))
-        .route("/api/premium",get(list_premium))
-        .route("/api/products/:id",get(get_product))
+        // Catalogo publico con cache corta: 60 s bastan para absorber las
+        // visitas repetidas a la misma pagina sin servir datos viejos mas
+        // de un minuto (el stock se descuenta al crear el pedido).
+        .route("/api/products",get(list_products).layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"))))
+        .route("/api/sessions",get(list_sessions).layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"))))
+        .route("/api/premium",get(list_premium).layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"))))
+        .route("/api/products/:id",get(get_product).layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"))))
         .route("/api/orders",post(create_order))
         .route("/api/admin/products",get(admin_products).post(create_product))
         .route("/api/admin/products/:id",put(update_product).delete(delete_product))

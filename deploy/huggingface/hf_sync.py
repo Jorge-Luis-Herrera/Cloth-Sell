@@ -20,6 +20,10 @@ from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
 REPO = os.environ.get("HF_DATASET_REPO", "")
 TOKEN = os.environ.get("HF_TOKEN", "")
+# Dataset PUBLICO opcional donde publicar tambien las fotos (CDN de HF):
+# permite servir las imagenes desde HF (egreso gratis) y reservar el
+# ancho de banda de Render para la API. Vacio = no publicar copia publica.
+PUBLIC_IMAGES_REPO = os.environ.get("HF_IMAGES_PUBLIC_REPO", "")
 APP = Path(os.environ.get("APP_DIR", "/app"))
 DATA = Path(os.environ.get("DATABASE_SYNC_DIR", APP / "data"))
 UPLOADS = Path(os.environ.get("UPLOADS_DIR", APP / "uploads"))
@@ -272,6 +276,18 @@ def _upload(files, state):
         )
         state[remote] = sig
         changed.append(remote)
+        if PUBLIC_IMAGES_REPO and remote.startswith("uploads/"):
+            try:
+                api.upload_file(
+                    path_or_fileobj=str(local),
+                    path_in_repo=remote.removeprefix("uploads/"),
+                    repo_id=PUBLIC_IMAGES_REPO,
+                    repo_type="dataset",
+                    token=TOKEN,
+                )
+            except Exception as e:
+                print(f"AVISO: no se pudo publicar {remote} en el dataset "
+                      f"publico de imagenes: {e}", flush=True)
     return changed
 
 
