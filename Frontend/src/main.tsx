@@ -86,7 +86,7 @@ function ProductCard({ product, variant, activeVariantId, onOpen, onSelectVarian
     <article className="pcard">
       <button type="button" className="pcard-media" aria-label={`Ver detalle de ${product.name}`} onClick={onOpen}>
         {portada
-          ? <img src={portada.url} alt={portada.altText} loading="lazy" decoding="async" />
+          ? <img src={portada.url} alt={portada.altText} loading="lazy" decoding="async" fetchPriority="low" />
           : <span className="pcard-initial">{product.name.slice(0, 1)}</span>}
         {product.isPremium && <span className="pcard-premium">Premium</span>}
         <XmasOrnament variante={indice} />
@@ -138,7 +138,7 @@ function SessionShowcase({ sessions, active, onSelect }: {
               onClick={() => onSelect(isActive ? null : session.id)}
             >
               {session.backgroundImage
-                ? <img className="session-card-photo" src={session.backgroundImage} alt="" loading="lazy" decoding="async" />
+                ? <img className="session-card-photo" src={session.backgroundImage} alt="" loading="lazy" decoding="async" fetchPriority="low" />
                 : <span className="session-card-photo session-card-photo--empty" aria-hidden="true" />}
               <span className="session-card-veil" aria-hidden="true" />
               <span className="session-card-body">
@@ -413,7 +413,7 @@ function Storefront() {
                   </div>
                 ))}
               </div>
-              {heroFoto && <img className="hero-person" src="/media/hero/jenny-cutout-2.webp" alt="Joven con un top azul y leggings negros" width={631} height={1050} loading="eager" decoding="async" draggable={false} onError={() => setHeroFoto(false)} />}
+              {heroFoto && <img className="hero-person" src="/media/hero/jenny-cutout-2.webp" alt="Joven con un top azul y leggings negros" width={631} height={1050} loading="eager" fetchPriority="high" decoding="async" draggable={false} onError={() => setHeroFoto(false)} />}
             </div>
             <div className="hero-content">
               <p className="hero-copy hero-copy--lead">Ropa deportiva pensada para acompañar tu fuerza y estilo en cada movimiento.</p>

@@ -84,7 +84,7 @@ export function PremiumSection({ items, onOpen }: { items: Product[]; onOpen: (p
               }}
             >
               {item.images[0]
-                ? <img src={item.images[0].url} alt="" loading="lazy" decoding="async" />
+                ? <img src={item.images[0].url} alt="" loading="lazy" decoding="async" fetchPriority="low" />
                 : <span className="premium-card-initial" aria-hidden="true">{item.name.slice(0, 1)}</span>}
             </button>
           ))}
