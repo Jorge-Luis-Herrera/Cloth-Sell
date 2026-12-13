@@ -66,9 +66,8 @@ export function PremiumSection({ items, onOpen }: { items: Product[]; onOpen: (p
       <div className="premium-stage">
         <div className="premium-copy" aria-live="polite">
           <p className="premium-kicker">¿Buscas una prenda exclusiva?</p>
-          <h2 className="premium-title">{producto.name}</h2>
-          <p className="premium-sub">{ficha?.tagline || 'Edición limitada'}</p>
-          <p className="premium-hint" aria-hidden="true">Desliza {'>>>'}</p>
+          <h2 className="premium-title">Edición limitada</h2>
+          <p className="premium-sub">Desliza {'>>>'}</p>
         </div>
 
         {/* Producticos limpios (sin texto) en el centro de la foto: con mas de 4, la tira
