@@ -50,12 +50,13 @@ disco de Render es efímero y el servicio duerme, `hf_sync.py` guarda `jenny.db`
   abierto cuanto antes), descarga el dataset a una carpeta aparte, lo aplica con
   la API parada y la reinicia. Cada 60 s se hace `push` al dataset privado.
 - Ahorro de ancho de banda (cuota de 5 GB/mes del plan free): la API sirve las
-  respuestas de texto (HTML/JS/CSS/JSON) con gzip, y las fotos que se suben desde
-  el panel se guardan ya optimizadas —máx. 1080 px, JPEG q78 o WebP sin pérdida si
-  tienen transparencia (`Backend-Rust/src/imagen.rs`)—. Medido en local: el JS pasa
-  de ~432 KB a ~126 KB y una foto de movil de ~3,9 MB se guarda en ~0,5 MB. Las
-  fotos guardadas antes de este cambio conservan su peso hasta que se vuelven a
-  subir desde el panel.
+  respuestas de texto (HTML/JS/CSS/JSON) con Brotli (y gzip si el cliente no acepta
+  Brotli), y las fotos que se suben desde el panel se guardan ya optimizadas —máx.
+  720 px, JPEG q78 o WebP sin pérdida si tienen transparencia
+  (`Backend-Rust/src/imagen.rs`)—. Medido en local: el JS pasa de ~432 KB a ~126 KB
+  con gzip (algo menos con Brotli) y una foto de movil de ~3,9 MB se guarda en
+  ~0,5 MB. Las fotos guardadas antes de este cambio conservan su peso hasta que se
+  vuelven a subir desde el panel.
 
 ## Mantener el servicio despierto (temporal)
 

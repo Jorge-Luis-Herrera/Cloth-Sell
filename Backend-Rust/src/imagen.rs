@@ -2,13 +2,14 @@
 //!
 //! Las fotos originales de movil llegan a 4000 px y varios MB, y se sirven tal cual en
 //! cada visita: guardarlas reducidas y recomprimidas es el mayor ahorro de ancho de
-//! banda en Render. La tienda no muestra ninguna foto a mas de ~1080 px de lado, asi
-//! que ese es el tamano al que se baja todo lo que entre por el panel.
+//! banda en Render. En la tienda la foto mas grande se ve a ~440 px CSS (la ficha) y
+//! las tarjetas a ~350-400 px, asi que 720 px de lado dan ~1,6-2x (retina) en ambos
+//! sitios sin que se note la bajada.
 
 use image::{codecs::{jpeg::JpegEncoder, webp::WebPEncoder}, imageops::FilterType, ExtendedColorType};
 
 /// Lado maximo de las fotos guardadas y calidad JPEG de salida.
-const MAX_LADO: u32 = 1080;
+const MAX_LADO: u32 = 720;
 const CALIDAD_JPEG: u8 = 78;
 
 /// Foto lista para escribir en disco, con su tipo y extension definitivos.
