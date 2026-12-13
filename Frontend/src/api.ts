@@ -102,7 +102,31 @@ const mensajeDeError = (texto: string, estado: number) => {
 const leer = async (response: Response) => {
   if (response.status === 204) return null;
   const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  return text ? reescribirImagenes(JSON.parse(text)) : null;
+};
+
+/**
+ * Base publica de las fotos cuando se sirven desde un CDN externo (dataset
+ * publico de Hugging Face en el despliegue del evento). Se fija en tiempo
+ * de build (`VITE_IMAGES_BASE_URL`); en el despliegue normal queda vacia y
+ * las URLs de la API se usan tal cual (mismo origen). Esta reescritura en
+ * el frontend permite mover las imagenes a HF sin tocar el servidor.
+ */
+const IMAGES_BASE = ((import.meta.env.VITE_IMAGES_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
+const URL_DE_FOTO = /^https?:\/\/[^/]+\/uploads\/(.+)$/;
+
+/** Cambia el origen de las URLs de foto en la respuesta, si hay CDN configurado. */
+const reescribirImagenes = <T>(valor: T): T => {
+  if (!IMAGES_BASE) return valor;
+  if (typeof valor === 'string') {
+    const m = URL_DE_FOTO.exec(valor);
+    return (m ? `${IMAGES_BASE}/${m[1]}` : valor) as T;
+  }
+  if (Array.isArray(valor)) return valor.map(reescribirImagenes) as T;
+  if (valor && typeof valor === 'object') {
+    return Object.fromEntries(Object.entries(valor).map(([k, v]) => [k, reescribirImagenes(v)])) as T;
+  }
+  return valor;
 };
 
 /**
