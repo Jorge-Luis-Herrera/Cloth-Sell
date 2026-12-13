@@ -25,3 +25,5 @@ __pycache__/
 deploy/huggingface/.admin_password
 # Respaldo local de produccion (DB + uploads + JSON): nunca al repo.
 BackUp_DB/
+# Token de la organizacion jenstudio (importacion del dataset): nunca al repo.
+deploy/huggingface/.env-org
