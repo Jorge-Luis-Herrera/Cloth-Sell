@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, createLightTheme, Field, FluentProvider, Input, Select, Spinner, Tab, TabList, Textarea, Toaster, useId, useToastController, Toast, ToastTitle, type BrandVariants } from '@fluentui/react-components';
-import { STORE_CURRENCY, STORE_LOCALE, api, CartLine, CatalogSession, Order, Product, ProductImage, Variant } from './api';
+import { STORE_CURRENCY, STORE_LOCALE, api, urlMiniatura, CartLine, CatalogSession, Order, Product, ProductImage, Variant } from './api';
 import { AdminApp } from './admin/AdminApp';
 import { ChristmasDecor } from './ChristmasDecor';
 import { XmasOrnament } from './XmasOrnament';
@@ -86,7 +86,7 @@ function ProductCard({ product, variant, activeVariantId, onOpen, onSelectVarian
     <article className="pcard">
       <button type="button" className="pcard-media" aria-label={`Ver detalle de ${product.name}`} onClick={onOpen}>
         {portada
-          ? <img src={portada.url} alt={portada.altText} loading="lazy" decoding="async" fetchPriority="low" />
+          ? <img src={urlMiniatura(portada)} alt={portada.altText} loading="lazy" decoding="async" fetchPriority="low" />
           : <span className="pcard-initial">{product.name.slice(0, 1)}</span>}
         {product.isPremium && <span className="pcard-premium">Premium</span>}
         <XmasOrnament variante={indice} />
@@ -544,7 +544,7 @@ function Storefront() {
   </form> : <>
     {cart.length === 0 ? <p className="cart-empty">Tu selección está vacía.<br />Toca una prenda para añadirla.</p> : <ul className="cart-items">
       {cart.map(line => <li className="cart-item" key={line.variant.id}>
-        <div className="cart-thumb">{line.product.images[0] ? <img src={line.product.images[0].url} alt="" loading="lazy" /> : <span>{line.product.name.slice(0, 1)}</span>}</div>
+        <div className="cart-thumb">{line.product.images[0] ? <img src={urlMiniatura(line.product.images[0])} alt="" loading="lazy" /> : <span>{line.product.name.slice(0, 1)}</span>}</div>
         <div className="cart-item-info">
           <strong>{line.product.name}</strong>
           <small>{line.variant.size} / {line.variant.color}</small>

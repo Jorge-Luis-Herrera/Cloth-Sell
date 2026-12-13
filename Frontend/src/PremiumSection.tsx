@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Product } from './api';
+import { urlMiniatura, type Product } from './api';
 
 /** Linea tecnica de la prenda activa. Solo con los datos que existen: si no hay ficha, no se
  *  inventa nada y la linea desaparece. */
@@ -85,7 +85,7 @@ export function PremiumSection({ items, onOpen }: { items: Product[]; onOpen: (p
               }}
             >
               {item.images[0]
-                ? <img src={item.images[0].url} alt="" loading="lazy" decoding="async" fetchPriority="low" />
+                ? <img src={urlMiniatura(item.images[0])} alt="" loading="lazy" decoding="async" fetchPriority="low" />
                 : <span className="premium-card-initial" aria-hidden="true">{item.name.slice(0, 1)}</span>}
             </button>
           ))}

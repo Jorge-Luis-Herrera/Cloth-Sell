@@ -7,7 +7,14 @@
 const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
 
 export type Variant = { id: string; size: string; color: string; sku?: string; price: number; priceOverride?: number | null; isActive: boolean };
-export type ProductImage = { id: string; url: string; altText: string; variantId?: string | null };
+export type ProductImage = { id: string; url: string; thumbUrl?: string | null; altText: string; variantId?: string | null };
+
+/**
+ * URL para sitios pequeños (tarjeta del catalogo, carrito, tira premium, panel):
+ * la miniatura de 600 px si la foto la tiene; si no, la principal —exacto para las
+ * fotos subidas antes de guardar miniatura—. La ficha y el zoom usan siempre `url`.
+ */
+export const urlMiniatura = (imagen: ProductImage): string => imagen.thumbUrl ?? imagen.url;
 
 /** Una fibra de la composicion, con su porcentaje. Suman 100. */
 export type PremiumComposition = { fiber: string; percent: number };
@@ -223,6 +230,8 @@ export const api = {
   reorderImages: (token: string, productId: string, ids: string[]) => json(`/api/admin/products/${productId}/images`, { method: 'PATCH', headers: auth(token), body: JSON.stringify({ ids }) }),
   /** Cambia el texto alternativo de una foto sin volver a subirla. */
   setImageAlt: (token: string, productId: string, imageId: string, altText: string) => json(`/api/admin/products/${productId}/images/${imageId}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify({ altText }) }),
+  /** Backfill: genera las miniaturas de 600 px que falten en las fotos ya subidas. */
+  generateThumbs: (token: string) => json('/api/admin/images/generate-thumbs', { method: 'POST', headers: auth(token) }) as Promise<{ generadas: number; existentes: number; omitidas: number }>,
 
   adminOrders: (token: string) => json('/api/admin/orders', { headers: auth(token) }),
   setStatus: (token: string, id: string, status: string) => json(`/api/admin/orders/${id}/status`, { method: 'PATCH', headers: auth(token), body: JSON.stringify({ status }) }),

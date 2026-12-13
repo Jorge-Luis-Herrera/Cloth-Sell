@@ -5,20 +5,25 @@
 //! banda en Render. En la tienda la foto mas grande se ve a ~440 px CSS (la ficha) y
 //! las tarjetas a ~350-400 px, asi que 720 px de lado dan ~1,6-2x (retina) en ambos
 //! sitios sin que se note la bajada. Las fotos opacas se guardan en el formato que
-//! menos pese entre JPEG q78 y WebP con perdida q70 (el WebP suele ganar ~25%
-//! en fotos reales); las que tienen transparencia se quedan en WebP sin perdida.
+//! menos pese entre JPEG y WebP con perdida; las que tienen transparencia se quedan
+//! en WebP sin perdida. Las fotos de producto guardan ademas una miniatura de
+//! 600 px para las tarjetas, que es donde se descarga la mayoria de veces; la
+//! ficha y el zoom usan siempre la foto principal.
 
 use image::{codecs::{jpeg::JpegEncoder, webp::WebPEncoder}, imageops::FilterType, ExtendedColorType};
 use image_webp::{ColorType as WebpColor, EncoderParams, WebPEncoder as WebpEncoderVP8};
 
-/// Lado maximo de las fotos guardadas y calidades de salida.
+/// Lado maximo y calidades de salida de la foto principal y de su miniatura.
 const MAX_LADO: u32 = 720;
 const CALIDAD_JPEG: u8 = 78;
 // WebP q70 medido sobre el catalogo real: ~25% mas pequeno que JPEG q78 con
 // calidad perceptual equivalente o mejor (WebP codifica mas efficient por bit).
 const CALIDAD_WEBP: u8 = 70;
+const MAX_LADO_MINIATURA: u32 = 600;
+const CALIDAD_MINIATURA_JPEG: u8 = 72;
 
 /// Foto lista para escribir en disco, con su tipo y extension definitivos.
+#[derive(Clone)]
 pub struct FotoGuardada {
     pub bytes: Vec<u8>,
     pub content_type: &'static str,
@@ -42,14 +47,53 @@ pub async fn preparar(bytes: Vec<u8>, content_type: &'static str) -> FotoGuardad
     }
 }
 
+/// Como `preparar`, pero genera tambien la miniatura de las tarjetas de producto.
+/// Devuelve `(principal, Some(miniatura))` solo si la miniatura pesa menos que la
+/// principal; en caso contrario `None` y quien llama usa la principal para todo.
+pub async fn preparar_con_miniatura(bytes: Vec<u8>, content_type: &'static str) -> (FotoGuardada, Option<FotoGuardada>) {
+    let copia = bytes.clone();
+    match tokio::task::spawn_blocking(move || hacer_con_miniatura(&copia, content_type)).await {
+        Ok(par) => par,
+        _ => (FotoGuardada { bytes, content_type, extension: extension_de(content_type) }, None),
+    }
+}
+
+/// Genera solo la miniatura a partir de la foto principal ya guardada en disco.
+/// La usa el backfill del panel para las fotos subidas antes de que la subida
+/// creara miniaturas; quien llama decide si el formato sirve (ver `hacer_con_miniatura`).
+pub async fn miniatura_de(bytes: Vec<u8>, content_type: String) -> Option<FotoGuardada> {
+    tokio::task::spawn_blocking(move || optimizar_con(&bytes, &content_type, MAX_LADO_MINIATURA, CALIDAD_MINIATURA_JPEG))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn hacer_con_miniatura(original: &[u8], content_type: &'static str) -> (FotoGuardada, Option<FotoGuardada>) {
+    let principal = optimizar(original, content_type)
+        .unwrap_or_else(|| FotoGuardada { bytes: original.to_vec(), content_type, extension: extension_de(content_type) });
+    // La miniatura se guarda como `<uuid>_thumb.<extension de la principal>`, asi que
+    // solo vale si sale en el mismo formato: cuando la principal queda sin optimizar
+    // (un PNG/WebP ya pequeno), la miniatura saldria en JPEG/WebP con extension .png/.webp
+    // y se serviria con el Content-Type equivocado. En ese caso no hay miniatura y las
+    // tarjetas usan la principal.
+    let miniatura = optimizar_con(&principal.bytes, principal.content_type, MAX_LADO_MINIATURA, CALIDAD_MINIATURA_JPEG)
+        .filter(|mini| mini.bytes.len() < principal.bytes.len() && mini.extension == principal.extension);
+    (principal, miniatura)
+}
+
 fn extension_de(content_type: &str) -> &'static str {
     match content_type { "image/jpeg" => "jpg", "image/png" => "png", _ => "webp" }
 }
 
-/// Reduce y recomprime; `None` si no merece la pena (ver `preparar`).
+/// Reduce y recomprime a la foto principal; `None` si no merece la pena (ver `preparar`).
 fn optimizar(original: &[u8], content_type: &str) -> Option<FotoGuardada> {
+    optimizar_con(original, content_type, MAX_LADO, CALIDAD_JPEG)
+}
+
+/// Como `optimizar` pero con lado y calidad dados (la miniatura va a 600 px / q72).
+fn optimizar_con(original: &[u8], content_type: &str, max_lado: u32, calidad_jpeg: u8) -> Option<FotoGuardada> {
     let imagen = image::load_from_memory(original).ok()?;
-    let imagen = reducir(imagen);
+    let imagen = reducir(imagen, max_lado);
     let (bytes, tipo) = if imagen.color().has_alpha() && matches!(content_type, "image/png" | "image/webp") {
         let rgba = imagen.to_rgba8();
         let mut buf = Vec::new();
@@ -60,7 +104,7 @@ fn optimizar(original: &[u8], content_type: &str) -> Option<FotoGuardada> {
     } else {
         let rgb = imagen.to_rgb8();
         let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, CALIDAD_JPEG)
+        JpegEncoder::new_with_quality(&mut jpeg, calidad_jpeg)
             .encode(&rgb, rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
             .ok()?;
         // WebP con perdida via `image-webp` (la fachada `image` solo expone WebP sin
@@ -87,11 +131,11 @@ fn webp_lossy(rgb: &image::RgbImage, calidad: u8) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Baja el lado mayor hasta `MAX_LADO` conservando el aspecto; si ya cabe, no toca nada.
-fn reducir(imagen: image::DynamicImage) -> image::DynamicImage {
+/// Baja el lado mayor hasta `max_lado` conservando el aspecto; si ya cabe, no toca nada.
+fn reducir(imagen: image::DynamicImage, max_lado: u32) -> image::DynamicImage {
     let (ancho, alto) = (imagen.width(), imagen.height());
-    if ancho.max(alto) <= MAX_LADO { return imagen; }
-    let escala = MAX_LADO as f32 / ancho.max(alto) as f32;
+    if ancho.max(alto) <= max_lado { return imagen; }
+    let escala = max_lado as f32 / ancho.max(alto) as f32;
     let nuevo_ancho = (ancho as f32 * escala).round().max(1.0) as u32;
     let nuevo_alto = (alto as f32 * escala).round().max(1.0) as u32;
     imagen.resize(nuevo_ancho, nuevo_alto, FilterType::Lanczos3)
@@ -99,7 +143,7 @@ fn reducir(imagen: image::DynamicImage) -> image::DynamicImage {
 
 #[cfg(test)]
 mod tests {
-    use super::{optimizar, FotoGuardada, MAX_LADO};
+    use super::{hacer_con_miniatura, optimizar, FotoGuardada, MAX_LADO, MAX_LADO_MINIATURA};
     use image::{codecs::jpeg::JpegEncoder, DynamicImage, GenericImageView};
 
     /// JPEG grande y ruidoso (como una foto de movil sin comprimir): debe salir mucho
@@ -118,6 +162,25 @@ mod tests {
         assert!(foto.bytes.len() < original.len() / 2, "debe pesar menos de la mitad: {} vs {}", foto.bytes.len(), original.len());
         let reducida = image::load_from_memory(&foto.bytes).expect("el resultado debe ser una imagen valida");
         assert!(reducida.dimensions().0.max(reducida.dimensions().1) <= MAX_LADO);
+    }
+
+    /// La miniatura de una foto grande cabe en 600 px y pesa menos que la principal.
+    #[test]
+    fn genera_miniatura_para_tarjetas() {
+        let imagen = DynamicImage::ImageRgb8(image::ImageBuffer::from_fn(1800, 1200, |x, y| {
+            let v = ((x * 37 + y * 91 + ((x ^ y) % 251)) % 256) as u8;
+            image::Rgb([v, (v ^ 0x5a) as u8, (255 - v) as u8])
+        }));
+        let mut original = Vec::new();
+        JpegEncoder::new_with_quality(&mut original, 92).encode_image(&imagen).expect("codificar JPEG de prueba");
+
+        let (principal, miniatura) = hacer_con_miniatura(&original, "image/jpeg");
+        let miniatura = miniatura.expect("una foto grande debe tener miniatura");
+        assert!(miniatura.bytes.len() < principal.bytes.len(), "la miniatura debe pesar menos que la principal");
+        let mini = image::load_from_memory(&miniatura.bytes).expect("la miniatura debe ser una imagen valida");
+        assert!(mini.dimensions().0.max(mini.dimensions().1) <= MAX_LADO_MINIATURA);
+        let principal_img = image::load_from_memory(&principal.bytes).expect("la principal debe ser valida");
+        assert!(principal_img.dimensions().0.max(principal_img.dimensions().1) <= MAX_LADO);
     }
 
     /// Una imagen con alfa se queda en WebP (o intacta si no ahorra); nunca debe romperse.

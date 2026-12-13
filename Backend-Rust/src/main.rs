@@ -106,7 +106,8 @@ struct VariantView { id: String, size: String, color: String, sku: Option<String
 /// de "precio propio" al editar; sin esto, reabrir el editor borraria el override.
 #[serde(rename = "priceOverride")] price_override: Option<f64>, #[serde(rename = "stockQuantity")] stock_quantity: i64, #[serde(rename = "isActive")] is_active: bool }
 #[derive(Serialize)]
-struct ImageView { id: String, url: String, #[serde(rename = "contentType")] content_type: String, #[serde(rename = "sizeBytes")] size_bytes: i64, #[serde(rename = "sortOrder")] sort_order: i64, #[serde(rename = "altText")] alt_text: String, #[serde(rename = "variantId")] variant_id: Option<String> }
+struct ImageView { id: String, url: String, /// Miniatura para tarjetas/carrito/premium; `null` (se omite) en fotos subidas antes de guardar miniatura.
+#[serde(rename = "thumbUrl", skip_serializing_if = "Option::is_none")] thumb_url: Option<String>, #[serde(rename = "contentType")] content_type: String, #[serde(rename = "sizeBytes")] size_bytes: i64, #[serde(rename = "sortOrder")] sort_order: i64, #[serde(rename = "altText")] alt_text: String, #[serde(rename = "variantId")] variant_id: Option<String> }
 
 /// Fila tal cual sale de SQLite: los campos compuestos vienen como texto JSON y se parsean
 /// al construir la vista. Asi la base no necesita tablas hijas para tres listas cortas.
@@ -164,9 +165,21 @@ async fn product_views(state: &AppState, products: Vec<ProductRow>, base: &str) 
     let mut consulta_imagenes = sqlx::query_as::<_, ImageRow>(&sql_imagenes);
     for id in &ids { consulta_imagenes = consulta_imagenes.bind(id); }
     let mut imagenes: HashMap<String, Vec<ImageView>> = HashMap::new();
+    // Con IMAGES_BASE_URL las fotos se sirven desde el CDN externo, donde las
+    // miniaturas no existen: no se anuncian thumbUrl para no pedir URLs que dan 404.
+    let hay_cdn = env::var("IMAGES_BASE_URL").is_ok_and(|s| !s.trim().is_empty());
     for fila in consulta_imagenes.fetch_all(&state.db).await? {
+        // Miniatura solo si se genero al subir (las fotos anteriores no la tienen y la
+        // tienda usa la principal). Se mira en disco: sin columna nueva en la DB.
+        let thumb_url = if hay_cdn { None } else {
+            let clave_thumb = clave_miniatura(&fila.blob_key);
+            match tokio::fs::try_exists(state.uploads.join(&clave_thumb)).await {
+                Ok(true) => Some(url_imagen(base, &clave_thumb)),
+                _ => None,
+            }
+        };
         imagenes.entry(fila.product_id.clone()).or_default().push(ImageView {
-            id: fila.id, url: url_imagen(base, &fila.blob_key), content_type: fila.content_type,
+            id: fila.id, url: url_imagen(base, &fila.blob_key), thumb_url, content_type: fila.content_type,
             size_bytes: fila.size_bytes, sort_order: fila.sort_order, alt_text: fila.alt_text, variant_id: fila.variant_id });
     }
 
@@ -515,6 +528,16 @@ fn url_imagen(base: &str, clave: &str) -> String {
     }
 }
 
+/// Clave de la miniatura de una foto: mismo nombre con `_thumb` antes de la extension
+/// (`<uuid>.jpg` -> `<uuid>_thumb.jpg`). La extension es la misma porque la miniatura
+/// se genera desde la foto principal ya optimizada, que conserva su tipo.
+fn clave_miniatura(blob_key: &str) -> String {
+    match blob_key.rsplit_once('.') {
+        Some((stem, extension)) => format!("{stem}_thumb.{extension}"),
+        None => format!("{blob_key}_thumb"),
+    }
+}
+
 #[derive(Deserialize)]
 struct SessionInput { name: String, description: Option<String>, slug: Option<String>, #[serde(rename = "sortOrder", default)] sort_order: i64, #[serde(default = "default_visible")] visible: bool }
 
@@ -666,13 +689,26 @@ async fn upload_image(State(state): State<AppState>, headers: HeaderMap, Path(id
         let belongs = sqlx::query("SELECT 1 FROM product_variants WHERE id = ? AND product_id = ?").bind(selected_variant).bind(&id).fetch_optional(&state.db).await.map_err(|_| bad("No se pudo comprobar la variante."))?.is_some();
         if !belongs { return Err(bad("La variante seleccionada no pertenece a este producto.")); }
     }
-    // Se guarda ya optimizada (reducida/recomprimida): es lo que luego sirve cada visita.
-    let foto = imagen::preparar(bytes, content_type).await;
+    // Se guarda ya optimizada (reducida/recomprimida), con su miniatura para tarjetas:
+    // la ficha y el zoom usan la principal (720 px), el catalogo la miniatura (600 px).
+    let (foto, miniatura) = imagen::preparar_con_miniatura(bytes, content_type).await;
     let (bytes, content_type, extension) = (foto.bytes, foto.content_type, foto.extension);
     let size_bytes=bytes.len() as i64;
     let key=format!("{}.{extension}",Uuid::new_v4());
     tokio::fs::create_dir_all(&state.uploads).await.map_err(|e| { tracing::error!(error = %e, "operacion fallida"); bad("Could not store image") })?;
     tokio::fs::write(state.uploads.join(&key),bytes).await.map_err(|e| { tracing::error!(error = %e, "operacion fallida"); bad("Could not store image") })?;
+    // La miniatura es un derivado: si no se puede escribir, la foto se guarda igual y
+    // las tarjetas usaran la principal (la API solo anuncia thumbUrl si el fichero existe).
+    let thumb_key = match miniatura {
+        Some(mini) => {
+            let clave_thumb = clave_miniatura(&key);
+            match tokio::fs::write(state.uploads.join(&clave_thumb), mini.bytes).await {
+                Ok(()) => Some(clave_thumb),
+                Err(e) => { tracing::error!(error = %e, "no se pudo guardar la miniatura"); None }
+            }
+        }
+        None => None,
+    };
     let image_id=Uuid::new_v4().to_string();
     // sort_order = numero de fotos que ya tiene el producto, para que la ultima subida quede al final
     // y no compitan todas por el mismo sitio.
@@ -681,7 +717,7 @@ async fn upload_image(State(state): State<AppState>, headers: HeaderMap, Path(id
     sqlx::query("INSERT INTO product_images (id,product_id,blob_key,content_type,size_bytes,sort_order,alt_text,variant_id) VALUES (?,?,?,?,?,?,?,?)")
         .bind(&image_id).bind(&id).bind(&key).bind(content_type).bind(size_bytes).bind(siguiente).bind(alt).bind(&variant_id)
         .execute(&state.db).await.map_err(|e| { tracing::error!(error = %e, "operacion fallida"); bad("Could not save image") })?;
-    Ok((StatusCode::CREATED,Json(serde_json::json!({"id":image_id,"blobKey":key,"contentType":content_type,"sizeBytes":size_bytes,"sortOrder":siguiente}))).into_response()) }
+    Ok((StatusCode::CREATED,Json(serde_json::json!({"id":image_id,"blobKey":key,"thumbKey":thumb_key,"contentType":content_type,"sizeBytes":size_bytes,"sortOrder":siguiente}))).into_response()) }
 
 #[derive(Deserialize)] struct ReorderImages { ids: Vec<String> }
 /// Reordena la galeria: las fotos llegan en el orden que se quieren y cada una toma su posicion.
@@ -738,7 +774,32 @@ async fn delete_order(State(state): State<AppState>, headers: HeaderMap, Path(id
 
 /// Quita una foto del producto y borra tambien el fichero del disco, para no
 /// dejar uploads huerfanos acumulandose.
-async fn delete_image(State(state): State<AppState>, headers: HeaderMap, Path((id, image_id)): Path<(String, String)>) -> Result<impl IntoResponse, StatusCode> { if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())} let blob=sqlx::query("SELECT blob_key FROM product_images WHERE id = ? AND product_id = ?").bind(&image_id).bind(&id).fetch_optional(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; let Some(row)=blob else {return Ok(StatusCode::NOT_FOUND.into_response())}; let result=sqlx::query("DELETE FROM product_images WHERE id = ? AND product_id = ?").bind(&image_id).bind(&id).execute(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; if result.rows_affected()>0 { let key=row.get::<String,_>("blob_key"); let _=tokio::fs::remove_file(state.uploads.join(&key)).await; } Ok(StatusCode::NO_CONTENT.into_response()) }
+async fn delete_image(State(state): State<AppState>, headers: HeaderMap, Path((id, image_id)): Path<(String, String)>) -> Result<impl IntoResponse, StatusCode> { if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())} let blob=sqlx::query("SELECT blob_key FROM product_images WHERE id = ? AND product_id = ?").bind(&image_id).bind(&id).fetch_optional(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; let Some(row)=blob else {return Ok(StatusCode::NOT_FOUND.into_response())}; let result=sqlx::query("DELETE FROM product_images WHERE id = ? AND product_id = ?").bind(&image_id).bind(&id).execute(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; if result.rows_affected()>0 { let key=row.get::<String,_>("blob_key"); let clave_thumb=clave_miniatura(&key); let _=tokio::fs::remove_file(state.uploads.join(&key)).await; let _=tokio::fs::remove_file(state.uploads.join(clave_thumb)).await; } Ok(StatusCode::NO_CONTENT.into_response()) }
+/// Backfill de miniaturas: genera el `_thumb` que falta en las fotos de producto
+/// subidas antes de que la subida las creara. Es idempotente (solo toca las que no
+/// lo tienen) y secuencial a proposito: en la instancia gratuita (0,1 CPU) varias
+/// codificaciones en paralelo se pisarian entre si.
+async fn generate_thumbs(State(state): State<AppState>, headers: HeaderMap) -> Result<impl IntoResponse, StatusCode> {
+    if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())}
+    let filas = sqlx::query_as::<_, (String, String)>("SELECT blob_key, content_type FROM product_images")
+        .fetch_all(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    let (mut generadas, mut existentes, mut omitidas) = (0_i64, 0_i64, 0_i64);
+    for (blob_key, content_type) in filas {
+        let clave_thumb = clave_miniatura(&blob_key);
+        if tokio::fs::try_exists(state.uploads.join(&clave_thumb)).await.unwrap_or(false) { existentes += 1; continue; }
+        let Ok(bytes) = tokio::fs::read(state.uploads.join(&blob_key)).await else { omitidas += 1; continue; };
+        let Some(mini) = imagen::miniatura_de(bytes, content_type).await else { omitidas += 1; continue; };
+        // Misma regla que al subir: la extension del fichero manda, asi que la
+        // miniatura solo vale si sale en el formato de la foto principal.
+        let extension = blob_key.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+        if mini.extension != extension { omitidas += 1; continue; }
+        match tokio::fs::write(state.uploads.join(&clave_thumb), mini.bytes).await {
+            Ok(()) => generadas += 1,
+            Err(e) => { tracing::error!(error = %e, "no se pudo escribir la miniatura"); omitidas += 1; }
+        }
+    }
+    Ok(Json(serde_json::json!({"generadas": generadas, "existentes": existentes, "omitidas": omitidas})).into_response())
+}
 async fn update_status(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<StatusInput>) -> Result<impl IntoResponse, StatusCode> { if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())} let allowed=["Pending","Confirmed","Preparing","Shipped","Delivered","Cancelled"]; if !allowed.iter().any(|x|x.eq_ignore_ascii_case(&req.status)){return Ok(bad("Invalid order status.").into_response())} let status=allowed.iter().find(|x|x.eq_ignore_ascii_case(&req.status)).unwrap(); let result=sqlx::query("UPDATE orders SET status=?,updated_at=? WHERE id=?").bind(status).bind(now()).bind(id).execute(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; Ok(if result.rows_affected()==0{StatusCode::NOT_FOUND}else{StatusCode::NO_CONTENT}.into_response()) }
 
 /// Aplica las migraciones de `migrations/` pendientes y marca las aplicadas en `_sqlx_migrations`.
@@ -805,6 +866,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> { tracing_subscriber::
         .route("/api/admin/products/:id/variants/:variant_id",put(update_variant).delete(delete_variant))
         .route("/api/admin/products/:id/images",post(upload_image).patch(reorder_images))
         .route("/api/admin/products/:id/images/:image_id",delete(delete_image).patch(update_image))
+        .route("/api/admin/images/generate-thumbs",post(generate_thumbs))
         .route("/api/admin/sessions",get(admin_sessions).post(create_session))
         .route("/api/admin/sessions/:id",put(update_session).delete(delete_session))
         .route("/api/admin/sessions/:id/background",post(subir_fondo_sesion).delete(borrar_fondo_sesion))

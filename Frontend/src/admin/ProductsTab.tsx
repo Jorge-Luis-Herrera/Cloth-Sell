@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { api, type Product } from '../api';
+import { api, urlMiniatura, type Product } from '../api';
 import { Confirm, money, useToast } from './ui';
 
 const colorsOf = (p: Product) => [...new Set(p.variants.map((v) => v.color))].slice(0, 5);
@@ -11,6 +11,22 @@ export function ProductsTab({ token, products, onChanged, onCreate, onEdit, dial
   const [filter, setFilter] = useState<'all' | 'published' | 'drafts'>('all');
   const [pendingDelete, setPendingDelete] = useState<Product | null>(null);
   const [busy, setBusy] = useState(false);
+  const [generatingThumbs, setGeneratingThumbs] = useState(false);
+
+  /** Backfill de miniaturas para las fotos subidas antes de que existieran. */
+  const generateThumbs = async () => {
+    setGeneratingThumbs(true);
+    try {
+      const r = await api.generateThumbs(token);
+      await onChanged();
+      toast.success(r.generadas ? `${r.generadas} miniaturas generadas (${r.existentes} ya existían).` : 'No faltaba ninguna miniatura por generar.');
+      if (r.omitidas) toast.error(`${r.omitidas} fotos se omitieron (ilegibles o ya pesaban menos que su miniatura).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudieron generar las miniaturas.');
+    } finally {
+      setGeneratingThumbs(false);
+    }
+  };
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -61,6 +77,9 @@ export function ProductsTab({ token, products, onChanged, onCreate, onEdit, dial
           <p>Da de alta tus prendas, sus tallas y sus fotos. Solo lo publicado se vende.</p>
         </div>
         <div className="adm-tools">
+          <button type="button" className="adm-btn" onClick={generateThumbs} disabled={generatingThumbs || dialogOpen} title="Genera las miniaturas de 600 px para las fotos que aun no la tienen">
+            {generatingThumbs ? 'Generando…' : 'Miniaturas'}
+          </button>
           <button type="button" className="adm-btn adm-btn-primary" onClick={onCreate} disabled={dialogOpen}>
             + Nuevo producto
           </button>
@@ -106,7 +125,7 @@ export function ProductsTab({ token, products, onChanged, onCreate, onEdit, dial
           return (
             <article className="adm-card" key={p.id}>
               <div className="adm-thumb">
-                {p.images[0] ? <img src={p.images[0].url} alt={p.images[0].altText || p.name} /> : <span className="adm-thumb-empty">J</span>}
+                {p.images[0] ? <img src={urlMiniatura(p.images[0])} alt={p.images[0].altText || p.name} /> : <span className="adm-thumb-empty">J</span>}
                 <span className="adm-thumb-flag" data-on={p.published}>
                   {p.published ? 'Publicado' : 'Borrador'}
                 </span>

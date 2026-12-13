@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, SUGGESTED_COLORS, SUGGESTED_SIZES, type CatalogSession, type PremiumInput, type Product, type ProductImage, type ProductInput } from '../api';
+import { api, urlMiniatura, SUGGESTED_COLORS, SUGGESTED_SIZES, type CatalogSession, type PremiumInput, type Product, type ProductImage, type ProductInput } from '../api';
 import { Confirm, useToast } from './ui';
 import { VariantsEditor } from './VariantsEditor';
 
@@ -463,7 +463,7 @@ export function ProductDialog({ token, product, onClose, onChanged }: { token: s
               <div className="adm-imgs">
                 {photos.map((img, index) => (
                   <figure className="adm-img" key={img.id} data-busy={busyImage === img.id || undefined}>
-                    <img src={img.url} alt={img.altText || product?.name || ''} />
+                    <img src={urlMiniatura(img)} alt={img.altText || product?.name || ''} />
                     {index === 0 && <span className="adm-img-cover">Portada</span>}
                     <div className="adm-img-tools">
                       <button type="button" onClick={() => moveImage(index, index - 1)} disabled={busy || index === 0} aria-label="Mover la foto antes">&larr;</button>
