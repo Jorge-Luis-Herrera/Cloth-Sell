@@ -38,6 +38,8 @@ export type Order = { id: string; status: string; customerName: string; customer
 
 export type ProductInput = { name: string; description?: string | null; basePrice: number; published: boolean; isPremium?: boolean; premiumRank?: number | null; premium?: PremiumInput | null };
 export type VariantInput = { size: string; color: string; sku?: string | null; priceOverride?: number | null; isActive: boolean };
+/** Estado del reproceso de fotos antiguas a WebP (segundo plano en el backend). */
+export type Reproceso = { enCurso: boolean; procesadas: number; convertidas: number; omitidas: number; bytesAntes: number; bytesDespues: number };
 
 /** Estados que acepta el backend. El orden es el del ciclo de vida del pedido. */
 export const ORDER_STATUSES = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered', 'Cancelled'] as const;
@@ -232,6 +234,10 @@ export const api = {
   setImageAlt: (token: string, productId: string, imageId: string, altText: string) => json(`/api/admin/products/${productId}/images/${imageId}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify({ altText }) }),
   /** Backfill: genera las miniaturas de 600 px que falten en las fotos ya subidas. */
   generateThumbs: (token: string) => json('/api/admin/images/generate-thumbs', { method: 'POST', headers: auth(token) }) as Promise<{ generadas: number; existentes: number; omitidas: number }>,
+  /** Lanza el reproceso de las fotos ya subidas al formato mas pequeno (WebP), en segundo plano. */
+  reprocessImages: (token: string) => json('/api/admin/images/reprocess', { method: 'POST', headers: auth(token) }) as Promise<Reproceso>,
+  /** Estado del reproceso en curso (o del ultimo terminado). */
+  reprocessStatus: (token: string) => json('/api/admin/images/reprocess', { headers: auth(token) }) as Promise<Reproceso>,
 
   adminOrders: (token: string) => json('/api/admin/orders', { headers: auth(token) }),
   setStatus: (token: string, id: string, status: string) => json(`/api/admin/orders/${id}/status`, { method: 'PATCH', headers: auth(token), body: JSON.stringify({ status }) }),

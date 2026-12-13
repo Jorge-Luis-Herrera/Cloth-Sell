@@ -70,6 +70,13 @@ pub async fn miniatura_de(bytes: Vec<u8>, content_type: String, extension: Strin
         .flatten()
 }
 
+/// Re-codifica una foto ya guardada con las mismas reglas que al subirla (720 px,
+/// formato mas pequeno). La usa el reproceso de fotos antiguas; `None` si no
+/// decodifica o el resultado no pesa menos, y la foto se queda como esta.
+pub async fn reoptimizar(bytes: Vec<u8>, content_type: String) -> Option<FotoGuardada> {
+    tokio::task::spawn_blocking(move || optimizar(&bytes, &content_type)).await.ok().flatten()
+}
+
 fn hacer_con_miniatura(original: &[u8], content_type: &'static str) -> (FotoGuardada, Option<FotoGuardada>) {
     let principal = optimizar(original, content_type)
         .unwrap_or_else(|| FotoGuardada { bytes: original.to_vec(), content_type, extension: extension_de(content_type) });

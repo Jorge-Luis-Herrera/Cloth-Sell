@@ -12,6 +12,30 @@ export function ProductsTab({ token, products, onChanged, onCreate, onEdit, dial
   const [pendingDelete, setPendingDelete] = useState<Product | null>(null);
   const [busy, setBusy] = useState(false);
   const [generatingThumbs, setGeneratingThumbs] = useState(false);
+  const [reprocessing, setReprocessing] = useState(false);
+
+  /** Reconvierte las fotos ya subidas al formato mas pequeno (WebP) en segundo plano
+   *  y les crea la miniatura. El backend lo hace foto a foto; aqui se sondea el estado. */
+  const reprocessImages = async () => {
+    setReprocessing(true);
+    try {
+      await api.reprocessImages(token);
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 4000));
+        const s = await api.reprocessStatus(token);
+        if (s.enCurso) continue;
+        await onChanged();
+        const ahorroMb = Math.max(0, s.bytesAntes - s.bytesDespues) / 1048576;
+        toast.success(`${s.convertidas} de ${s.procesadas} fotos reconvertidas · ~${ahorroMb.toFixed(1)} MB menos en cada descarga.`);
+        if (s.omitidas) toast.error(`${s.omitidas} fotos se omitieron (ya pesaban menos o no se pudieron leer).`);
+        break;
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo lanzar el reproceso de fotos.');
+    } finally {
+      setReprocessing(false);
+    }
+  };
 
   /** Backfill de miniaturas para las fotos subidas antes de que existieran. */
   const generateThumbs = async () => {
@@ -77,8 +101,11 @@ export function ProductsTab({ token, products, onChanged, onCreate, onEdit, dial
           <p>Da de alta tus prendas, sus tallas y sus fotos. Solo lo publicado se vende.</p>
         </div>
         <div className="adm-tools">
-          <button type="button" className="adm-btn" onClick={generateThumbs} disabled={generatingThumbs || dialogOpen} title="Genera las miniaturas de 600 px para las fotos que aun no la tienen">
+          <button type="button" className="adm-btn" onClick={generateThumbs} disabled={generatingThumbs || reprocessing || dialogOpen} title="Genera las miniaturas de 600 px para las fotos que aun no la tienen">
             {generatingThumbs ? 'Generando…' : 'Miniaturas'}
+          </button>
+          <button type="button" className="adm-btn" onClick={reprocessImages} disabled={reprocessing || generatingThumbs || dialogOpen} title="Reconvierte las fotos ya subidas al formato mas pequeno (WebP) y les crea la miniatura; tarda varios minutos">
+            {reprocessing ? 'Optimizando…' : 'WebP'}
           </button>
           <button type="button" className="adm-btn adm-btn-primary" onClick={onCreate} disabled={dialogOpen}>
             + Nuevo producto

@@ -24,7 +24,13 @@ type HmacSha256 = Hmac<Sha256>;
 const MAX_UPLOAD: usize = 5 * 1024 * 1024;
 
 #[derive(Clone)]
-struct AppState { db: SqlitePool, uploads: PathBuf, admin_hash: String, signing_key: String, throttle: LoginThrottle }
+struct AppState { db: SqlitePool, uploads: PathBuf, admin_hash: String, signing_key: String, throttle: LoginThrottle, reproceso: Arc<Mutex<Reproceso>> }
+
+/// Progreso del reproceso de fotos antiguas a WebP. `en_curso` evita lanzar dos
+/// pasadas a la vez sobre el 0,1 CPU de Render; los contadores alimentan el GET
+/// de estado que sondea el panel.
+#[derive(Default)]
+struct Reproceso { en_curso: bool, procesadas: u64, convertidas: u64, omitidas: u64, bytes_antes: u64, bytes_despues: u64 }
 
 /// Frena la fuerza bruta contra `/api/auth/login`. Antes no habia limite: se podia probar
 /// contraseñas indefinidamente desde cualquier IP. Solo cuenta los intentos FALLIDOS y se
@@ -798,6 +804,83 @@ async fn generate_thumbs(State(state): State<AppState>, headers: HeaderMap) -> R
     }
     Ok(Json(serde_json::json!({"generadas": generadas, "existentes": existentes, "omitidas": omitidas})).into_response())
 }
+
+fn reproceso_json(p: &Reproceso) -> serde_json::Value {
+    serde_json::json!({
+        "enCurso": p.en_curso, "procesadas": p.procesadas, "convertidas": p.convertidas,
+        "omitidas": p.omitidas, "bytesAntes": p.bytes_antes, "bytesDespues": p.bytes_despues,
+    })
+}
+
+/// Lanza el reproceso de fotos antiguas a WebP en segundo plano: ~170 decodificaciones
+/// no caben en una peticion y ademas el cliente puede desconectar. GET devuelve el
+/// progreso para que el panel lo sondee.
+async fn start_reprocess(State(state): State<AppState>, headers: HeaderMap) -> Result<impl IntoResponse, StatusCode> {
+    if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())}
+    // Con IMAGES_BASE_URL las fotos viven en el CDN externo, no en `uploads`.
+    if env::var("IMAGES_BASE_URL").is_ok_and(|s| !s.trim().is_empty()) {
+        return Ok(bad("IMAGES_BASE_URL activo: las fotos no estan en uploads").into_response());
+    }
+    {
+        let mut p = state.reproceso.lock().unwrap();
+        if p.en_curso { return Ok(Json(reproceso_json(&p)).into_response()); }
+        *p = Reproceso { en_curso: true, ..Default::default() };
+    }
+    let db = state.db.clone();
+    let uploads = state.uploads.clone();
+    let progreso = Arc::clone(&state.reproceso);
+    tokio::spawn(async move {
+        reprocesar_fotos(&db, &uploads, &progreso).await;
+        if let Ok(mut p) = progreso.lock() { p.en_curso = false; }
+    });
+    Ok(Json(reproceso_json(&Reproceso { en_curso: true, ..Default::default() })).into_response())
+}
+
+async fn reprocess_status(State(state): State<AppState>, headers: HeaderMap) -> Result<impl IntoResponse, StatusCode> {
+    if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())}
+    let p = state.reproceso.lock().unwrap();
+    Ok(Json(reproceso_json(&p)).into_response())
+}
+
+/// Pasada de reproceso: solo mira las que no son `.webp` (las WebP ya estan en su
+/// formato optimo y re-codificarlas no ganaria nada). Cada foto se escribe con una
+/// clave nueva —la URL cambia y la cache immutable de un ano no estorba—, se
+/// actualiza la fila, se borran los ficheros viejos y se regenera la miniatura.
+/// Va foto a foto y comitea cada una, asi que si se interrumpe se relanza y sigue.
+async fn reprocesar_fotos(db: &SqlitePool, uploads: &PathBuf, progreso: &Mutex<Reproceso>) {
+    let filas = match sqlx::query_as::<_, (String, String, String)>(
+        "SELECT id, blob_key, content_type FROM product_images WHERE blob_key NOT LIKE '%.webp' ORDER BY rowid")
+        .fetch_all(db).await {
+        Ok(f) => f,
+        Err(e) => { tracing::error!(error = %e, "reproceso: no se pudieron leer las fotos"); return; }
+    };
+    for (id, blob_key, content_type) in filas {
+        let Ok(antes) = tokio::fs::read(uploads.join(&blob_key)).await else { anotar(progreso, 1, 0, 1, 0, 0); continue };
+        let bytes_antes = antes.len() as u64;
+        let Some(foto) = imagen::reoptimizar(antes, content_type).await else { anotar(progreso, 1, 0, 1, 0, 0); continue };
+        let nueva_clave = format!("{}.{extension}", Uuid::new_v4(), extension = foto.extension);
+        if tokio::fs::write(uploads.join(&nueva_clave), &foto.bytes).await.is_err() { anotar(progreso, 1, 0, 1, 0, 0); continue; }
+        let actualizada = sqlx::query("UPDATE product_images SET blob_key = ?, content_type = ?, size_bytes = ? WHERE id = ?")
+            .bind(&nueva_clave).bind(foto.content_type).bind(foto.bytes.len() as i64).bind(&id).execute(db).await;
+        if actualizada.is_err() {
+            let _ = tokio::fs::remove_file(uploads.join(&nueva_clave)).await;
+            anotar(progreso, 1, 0, 1, 0, 0); continue;
+        }
+        let _ = tokio::fs::remove_file(uploads.join(&blob_key)).await;
+        let _ = tokio::fs::remove_file(uploads.join(clave_miniatura(&blob_key))).await;
+        if let Some(mini) = imagen::miniatura_de(foto.bytes.clone(), foto.content_type.to_string(), foto.extension.to_string()).await {
+            let _ = tokio::fs::write(uploads.join(clave_miniatura(&nueva_clave)), mini.bytes).await;
+        }
+        anotar(progreso, 1, 1, 0, bytes_antes, foto.bytes.len() as u64);
+    }
+}
+
+fn anotar(progreso: &Mutex<Reproceso>, procesadas: u64, convertidas: u64, omitidas: u64, antes: u64, despues: u64) {
+    if let Ok(mut p) = progreso.lock() {
+        p.procesadas += procesadas; p.convertidas += convertidas; p.omitidas += omitidas;
+        p.bytes_antes += antes; p.bytes_despues += despues;
+    }
+}
 async fn update_status(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>, Json(req): Json<StatusInput>) -> Result<impl IntoResponse, StatusCode> { if !is_admin(&state,&headers){return Ok(StatusCode::UNAUTHORIZED.into_response())} let allowed=["Pending","Confirmed","Preparing","Shipped","Delivered","Cancelled"]; if !allowed.iter().any(|x|x.eq_ignore_ascii_case(&req.status)){return Ok(bad("Invalid order status.").into_response())} let status=allowed.iter().find(|x|x.eq_ignore_ascii_case(&req.status)).unwrap(); let result=sqlx::query("UPDATE orders SET status=?,updated_at=? WHERE id=?").bind(status).bind(now()).bind(id).execute(&state.db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?; Ok(if result.rows_affected()==0{StatusCode::NOT_FOUND}else{StatusCode::NO_CONTENT}.into_response()) }
 
 /// Aplica las migraciones de `migrations/` pendientes y marca las aplicadas en `_sqlx_migrations`.
@@ -836,7 +919,7 @@ fn ensure_db_writable(database_url: &str) {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> { tracing_subscriber::fmt().with_env_filter(env_or("RUST_LOG","info")).init(); let database_url=env_or("DATABASE_URL","sqlite://.local-dev/data/jenny.db?mode=rwc"); if let Some(path)=database_url.strip_prefix("sqlite://").and_then(|p|p.split('?').next()) { if path!="jenny.db" { if let Some(parent)=std::path::Path::new(path).parent(){tokio::fs::create_dir_all(parent).await?;} } } ensure_db_writable(&database_url); let opciones_db=database_url.parse::<SqliteConnectOptions>()?.create_if_missing(true).busy_timeout(Duration::from_secs(15)); let db=SqlitePoolOptions::new().max_connections(5).connect_with(opciones_db).await?; init_db(&db).await?; let uploads=PathBuf::from(env_or("UPLOADS_DIR","uploads")); tokio::fs::create_dir_all(&uploads).await?; let state=AppState{db,uploads: uploads.clone(),admin_hash:env::var("ADMIN_PASSWORD_HASH").expect("ADMIN_PASSWORD_HASH is required"),signing_key:env::var("AUTH_SIGNING_KEY").expect("AUTH_SIGNING_KEY is required"),throttle:LoginThrottle::new()};
+async fn main() -> Result<(), Box<dyn std::error::Error>> { tracing_subscriber::fmt().with_env_filter(env_or("RUST_LOG","info")).init(); let database_url=env_or("DATABASE_URL","sqlite://.local-dev/data/jenny.db?mode=rwc"); if let Some(path)=database_url.strip_prefix("sqlite://").and_then(|p|p.split('?').next()) { if path!="jenny.db" { if let Some(parent)=std::path::Path::new(path).parent(){tokio::fs::create_dir_all(parent).await?;} } } ensure_db_writable(&database_url); let opciones_db=database_url.parse::<SqliteConnectOptions>()?.create_if_missing(true).busy_timeout(Duration::from_secs(15)); let db=SqlitePoolOptions::new().max_connections(5).connect_with(opciones_db).await?; init_db(&db).await?; let uploads=PathBuf::from(env_or("UPLOADS_DIR","uploads")); tokio::fs::create_dir_all(&uploads).await?; let state=AppState{db,uploads: uploads.clone(),admin_hash:env::var("ADMIN_PASSWORD_HASH").expect("ADMIN_PASSWORD_HASH is required"),signing_key:env::var("AUTH_SIGNING_KEY").expect("AUTH_SIGNING_KEY is required"),throttle:LoginThrottle::new(),reproceso:Arc::new(Mutex::new(Reproceso::default()))};
     // La carpeta del frontend se busca junto al ejecutable y no en el directorio de trabajo:
     // con `ServeDir::new("Frontend/dist")`, arrancar el binario desde otro sitio dejaba
     // la tienda y el panel sin servir, sin ningun error visible.
@@ -865,6 +948,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> { tracing_subscriber::
         .route("/api/admin/products/:id/images",post(upload_image).patch(reorder_images))
         .route("/api/admin/products/:id/images/:image_id",delete(delete_image).patch(update_image))
         .route("/api/admin/images/generate-thumbs",post(generate_thumbs))
+        .route("/api/admin/images/reprocess",get(reprocess_status).post(start_reprocess))
         .route("/api/admin/sessions",get(admin_sessions).post(create_session))
         .route("/api/admin/sessions/:id",put(update_session).delete(delete_session))
         .route("/api/admin/sessions/:id/background",post(subir_fondo_sesion).delete(borrar_fondo_sesion))
