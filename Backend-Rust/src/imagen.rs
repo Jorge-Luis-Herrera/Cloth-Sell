@@ -60,9 +60,11 @@ pub async fn preparar_con_miniatura(bytes: Vec<u8>, content_type: &'static str) 
 
 /// Genera solo la miniatura a partir de la foto principal ya guardada en disco.
 /// La usa el backfill del panel para las fotos subidas antes de que la subida
-/// creara miniaturas; quien llama decide si el formato sirve (ver `hacer_con_miniatura`).
-pub async fn miniatura_de(bytes: Vec<u8>, content_type: String) -> Option<FotoGuardada> {
-    tokio::task::spawn_blocking(move || optimizar_con(&bytes, &content_type, MAX_LADO_MINIATURA, CALIDAD_MINIATURA_JPEG))
+/// creara miniaturas; la miniatura sale en el formato de la principal (ver
+/// `formato_miniatura`) para que la extension del fichero coincida con sus bytes.
+pub async fn miniatura_de(bytes: Vec<u8>, content_type: String, extension: String) -> Option<FotoGuardada> {
+    let formato = formato_de_extension(&extension)?;
+    tokio::task::spawn_blocking(move || optimizar_con(&bytes, &content_type, MAX_LADO_MINIATURA, CALIDAD_MINIATURA_JPEG, formato))
         .await
         .ok()
         .flatten()
@@ -72,13 +74,19 @@ fn hacer_con_miniatura(original: &[u8], content_type: &'static str) -> (FotoGuar
     let principal = optimizar(original, content_type)
         .unwrap_or_else(|| FotoGuardada { bytes: original.to_vec(), content_type, extension: extension_de(content_type) });
     // La miniatura se guarda como `<uuid>_thumb.<extension de la principal>`, asi que
-    // solo vale si sale en el mismo formato: cuando la principal queda sin optimizar
-    // (un PNG/WebP ya pequeno), la miniatura saldria en JPEG/WebP con extension .png/.webp
-    // y se serviria con el Content-Type equivocado. En ese caso no hay miniatura y las
-    // tarjetas usan la principal.
-    let miniatura = optimizar_con(&principal.bytes, principal.content_type, MAX_LADO_MINIATURA, CALIDAD_MINIATURA_JPEG)
-        .filter(|mini| mini.bytes.len() < principal.bytes.len() && mini.extension == principal.extension);
+    // se codifica forzada a ese formato: si la principal quedo sin optimizar en un
+    // formato sin miniatura (un PNG ya pequeno), no hay miniatura y las tarjetas
+    // usan la principal.
+    let miniatura = formato_de_extension(principal.extension)
+        .and_then(|f| optimizar_con(&principal.bytes, principal.content_type, MAX_LADO_MINIATURA, CALIDAD_MINIATURA_JPEG, f))
+        .filter(|mini| mini.bytes.len() < principal.bytes.len());
     (principal, miniatura)
+}
+
+/// Formato de salida forzado por la extension del fichero; `None` si no tiene
+/// miniatura (la extension y los bytes servidos tienen que coincidir).
+fn formato_de_extension(extension: &str) -> Option<Formato> {
+    match extension { "jpg" => Some(Formato::Jpeg), "webp" => Some(Formato::Webp), _ => None }
 }
 
 fn extension_de(content_type: &str) -> &'static str {
@@ -87,11 +95,17 @@ fn extension_de(content_type: &str) -> &'static str {
 
 /// Reduce y recomprime a la foto principal; `None` si no merece la pena (ver `preparar`).
 fn optimizar(original: &[u8], content_type: &str) -> Option<FotoGuardada> {
-    optimizar_con(original, content_type, MAX_LADO, CALIDAD_JPEG)
+    optimizar_con(original, content_type, MAX_LADO, CALIDAD_JPEG, Formato::Auto)
 }
 
-/// Como `optimizar` pero con lado y calidad dados (la miniatura va a 600 px / q72).
-fn optimizar_con(original: &[u8], content_type: &str, max_lado: u32, calidad_jpeg: u8) -> Option<FotoGuardada> {
+/// Formato de salida: `Auto` elige el que menos pese entre JPEG y WebP con perdida
+/// (foto principal); `Jpeg`/`Webp` lo fuerzan (miniatura, que debe coincidir con
+/// la extension del fichero).
+#[derive(Clone, Copy)]
+enum Formato { Auto, Jpeg, Webp }
+
+/// Como `optimizar` pero con lado, calidad JPEG y formato dados.
+fn optimizar_con(original: &[u8], content_type: &str, max_lado: u32, calidad_jpeg: u8, formato: Formato) -> Option<FotoGuardada> {
     let imagen = image::load_from_memory(original).ok()?;
     let imagen = reducir(imagen, max_lado);
     let (bytes, tipo) = if imagen.color().has_alpha() && matches!(content_type, "image/png" | "image/webp") {
@@ -103,20 +117,29 @@ fn optimizar_con(original: &[u8], content_type: &str, max_lado: u32, calidad_jpe
         (buf, "image/webp")
     } else {
         let rgb = imagen.to_rgb8();
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, calidad_jpeg)
-            .encode(&rgb, rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
-            .ok()?;
-        // WebP con perdida via `image-webp` (la fachada `image` solo expone WebP sin
-        // perdida). Se compara con el JPEG y gana el que pese menos.
-        let webp = webp_lossy(&rgb, CALIDAD_WEBP);
-        match webp {
-            Some(w) if w.len() < jpeg.len() => (w, "image/webp"),
-            _ => (jpeg, "image/jpeg"),
-        }
+        let par = match formato {
+            Formato::Jpeg => jpeg_codificado(&rgb, calidad_jpeg).map(|b| (b, "image/jpeg")),
+            // WebP con perdida via `image-webp` (la fachada `image` solo expone WebP
+            // sin perdida).
+            Formato::Webp => webp_lossy(&rgb, CALIDAD_WEBP).map(|b| (b, "image/webp")),
+            Formato::Auto => match (jpeg_codificado(&rgb, calidad_jpeg), webp_lossy(&rgb, CALIDAD_WEBP)) {
+                (Some(j), Some(w)) if w.len() < j.len() => Some((w, "image/webp")),
+                (Some(j), _) => Some((j, "image/jpeg")),
+                (None, w) => w.map(|b| (b, "image/webp")),
+            },
+        };
+        par?
     };
     if bytes.len() >= original.len() { return None; }
     Some(FotoGuardada { bytes, content_type: tipo, extension: extension_de(tipo) })
+}
+
+/// JPEG a la calidad dada; `None` si el encoder falla.
+fn jpeg_codificado(rgb: &image::RgbImage, calidad: u8) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    JpegEncoder::new_with_quality(&mut buf, calidad)
+        .encode(rgb.as_raw(), rgb.width(), rgb.height(), ExtendedColorType::Rgb8).ok()?;
+    Some(buf)
 }
 
 /// WebP con perdida (VP8) a la calidad dada; `None` si el encoder falla.

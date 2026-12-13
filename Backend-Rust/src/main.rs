@@ -788,11 +788,9 @@ async fn generate_thumbs(State(state): State<AppState>, headers: HeaderMap) -> R
         let clave_thumb = clave_miniatura(&blob_key);
         if tokio::fs::try_exists(state.uploads.join(&clave_thumb)).await.unwrap_or(false) { existentes += 1; continue; }
         let Ok(bytes) = tokio::fs::read(state.uploads.join(&blob_key)).await else { omitidas += 1; continue; };
-        let Some(mini) = imagen::miniatura_de(bytes, content_type).await else { omitidas += 1; continue; };
-        // Misma regla que al subir: la extension del fichero manda, asi que la
-        // miniatura solo vale si sale en el formato de la foto principal.
-        let extension = blob_key.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-        if mini.extension != extension { omitidas += 1; continue; }
+        // La extension del fichero manda: la miniatura sale en ese formato o no sale.
+        let extension = blob_key.rsplit_once('.').map(|(_, e)| e).unwrap_or("").to_string();
+        let Some(mini) = imagen::miniatura_de(bytes, content_type, extension).await else { omitidas += 1; continue; };
         match tokio::fs::write(state.uploads.join(&clave_thumb), mini.bytes).await {
             Ok(()) => generadas += 1,
             Err(e) => { tracing::error!(error = %e, "no se pudo escribir la miniatura"); omitidas += 1; }
